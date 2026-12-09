@@ -1,7 +1,7 @@
 # Repository State Snapshot
 
 - **Status:** Implementation complete and verified (Phases 1–6 + post-review hardening fixes).
-- **Verification:** `uv run pytest` (76 passed), ruff check + format clean. 2026-12-09 audit: live pilot (`Aragami007/hermes-pilot` #1, #3) opened Draft PRs end-to-end on free/Copilot models; see [docs/STALE_MODELS.md](docs/STALE_MODELS.md).
+- **Verification:** `uv run pytest` (77 passed), ruff check + format clean. 2026-12-09 audit: live pilot (`Aragami007/hermes-pilot` #1, #3) opened Draft PRs end-to-end on free/Copilot models; see [docs/STALE_MODELS.md](docs/STALE_MODELS.md).
 
 ## Completed Modules & Artifacts
 

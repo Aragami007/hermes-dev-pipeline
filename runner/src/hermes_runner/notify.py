@@ -5,6 +5,7 @@ from __future__ import annotations
 import atexit
 import json
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -76,6 +77,17 @@ class Notifier:
         return self._deliver(event, safe_msg)
 
     def _deliver(self, event: str, safe_msg: str) -> bool:
+        # One retry covers transient gateway/Discord hiccups; a final failure is reported
+        # on stderr (the service journal) so a lost update is never silent.
+        if self._deliver_once(event, safe_msg) or self._deliver_once(event, safe_msg):
+            return True
+        print(
+            f"[notify-failed] {event} via {self.config.provider}:{self.config.target}",
+            file=sys.stderr,
+        )
+        return False
+
+    def _deliver_once(self, event: str, safe_msg: str) -> bool:
         if self.config.provider == "hermes-send":
             try:
                 res = self._runner(
