@@ -514,16 +514,16 @@ class Reviewer:
                 if not ok and "Gateway stop unconfirmed" in out:
                     failures.append(out)
                     break
-                if (
-                    remaining_tokens is not None
-                    and (ok or attempt is not None)
-                    and (attempt is None or not attempt.has_token_usage)
+                if not ok:
+                    # Keep the engine's own error (e.g. a draining gateway) and try the next one.
+                    reason = out.strip().splitlines()[-1][:200] if out.strip() else "no output"
+                    failures.append(f"{spec.engine} unavailable: {reason}")
+                    continue
+                if remaining_tokens is not None and (
+                    attempt is None or not attempt.has_token_usage
                 ):
                     failures.append(f"{spec.engine} did not report review token usage")
                     break
-                if not ok:
-                    failures.append(f"{spec.engine} unavailable")
-                    continue
                 try:
                     verdict, findings = _parse_review_json(out)
                 except (ValueError, RecursionError):
