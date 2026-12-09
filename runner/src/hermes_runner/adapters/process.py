@@ -22,6 +22,7 @@ def run_worker(
     cfg: AdapterRunConfig,
     *,
     on_stdout: Callable[[str], None] | None = None,
+    on_stderr: Callable[[str], None] | None = None,
     popen: Callable[..., Any] = subprocess.Popen,
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     """Return captured output and an interruption reason, if the runner stopped the process."""
@@ -61,6 +62,8 @@ def run_worker(
             on_stdout(line)
         else:
             chunks[name].append(line)
+            if name == "stderr" and on_stderr is not None:
+                on_stderr(line)
 
     reason = ""
     next_scope_check = time.monotonic() + _SCOPE_CHECK_INTERVAL

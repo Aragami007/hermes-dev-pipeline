@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -11,8 +12,34 @@ from hermes_runner.adapters.base import (
     RunResult,
     looks_rate_limited,
     parse_usage_json,
+    read_usage_report,
+    usage_fields,
     which_binary,
 )
+
+
+def codex_output(stdout: str) -> tuple[str, dict]:
+    """Extract the final agent message and reported token usage from Codex JSONL."""
+    message = ""
+    report: dict = {}
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        item = event.get("item")
+        if (
+            event.get("type") == "item.completed"
+            and isinstance(item, dict)
+            and item.get("type") == "agent_message"
+            and isinstance(item.get("text"), str)
+        ):
+            message = item["text"]
+        if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
+            report = event["usage"]
+    return message or stdout.strip(), report
 
 
 class CodexAdapter:
@@ -24,7 +51,7 @@ class CodexAdapter:
         self._runner = runner
 
     def _run(self, prompt: str, cfg: AdapterRunConfig) -> RunResult:
-        cmd = ["codex", "exec", "--cd", str(cfg.worktree), "--full-auto"]
+        cmd = ["codex", "exec", "--json", "--cd", str(cfg.worktree), "--full-auto"]
         if cfg.model and cfg.model != "auto":
             cmd.extend(["--model", cfg.model])
         try:
@@ -44,16 +71,14 @@ class CodexAdapter:
             return RunResult(ok=False, exit_code=127, error=str(exc))
 
         rl = looks_rate_limited(f"{res.stdout}\n{res.stderr}")
-        uncached, total, reqs = self.parse_usage(cfg.usage_file)
+        output, report = codex_output(res.stdout)
         return RunResult(
             ok=(res.returncode == 0 and not rl),
             exit_code=res.returncode,
-            output=res.stdout.strip(),
-            uncached_tokens=uncached,
-            total_tokens=total,
-            requests=reqs,
+            output=output,
             rate_limited=rl,
             error=res.stderr.strip() if res.returncode != 0 else "",
+            **usage_fields({**report, **read_usage_report(cfg.usage_file)}),
         )
 
     def run_once(self, cfg: AdapterRunConfig) -> RunResult:

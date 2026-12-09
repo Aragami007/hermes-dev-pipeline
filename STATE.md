@@ -16,7 +16,7 @@
 
 ## Known Gaps
 
-- **Orphaned gateway turns:** Hermes runs each turn in its gateway daemon, so killing the `hermes chat` client (deadline, turn cap, service stop) only detaches it, and the turn keeps running. Planned fix: before dispatch, refuse a worktree that still has a live `session_turn_leases` row; on stop, send `session.interrupt` from Hermes' own Python.
+- **Gateway stop confirmation:** On worker timeouts, stalls, or budget stops, the runner interrupts the Hermes gateway session and checks that its turn lease clears. If it cannot confirm the stop, check the session before retrying. The runner defers dispatch while it can see a live lease for the worktree.
 - **Resume after a human decision:** if it runs out of turns, the run goes to `needs-human` without passing through gate repair.
 - **Routing:** dense tickets with fewer than 6 acceptance criteria stay on the free-first standard chain. Add the `heavy` label to send them to Codex.
 

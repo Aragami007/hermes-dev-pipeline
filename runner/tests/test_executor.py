@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from hermes_runner.adapters.base import AdapterRunConfig, RunResult
+import pytest
+
+from hermes_runner.adapters.base import AdapterRunConfig, RunResult, usage_fields
 from hermes_runner.config import (
     GatesConfig,
     ModelsConfig,
@@ -23,7 +26,7 @@ from hermes_runner.executor import IssueExecutor, build_query_file
 from hermes_runner.gates import GateResult
 from hermes_runner.github import Issue
 from hermes_runner.notify import Notifier
-from hermes_runner.reviewer import Finding, ReviewResult
+from hermes_runner.reviewer import Finding, Reviewer, ReviewResult
 from hermes_runner.state import StateStore
 from hermes_runner.templates import (
     extract_decision_needed,
@@ -145,6 +148,30 @@ def test_build_query_file_gives_file_map_and_runner_gate_contract(tmp_path: Path
     # The worker must know the runner re-runs these, so it stops self-verifying.
     assert "ruff format ." in text and "ruff check ." in text
     assert "batch independent tool calls" in text
+
+
+def test_runner_owned_checks_keep_gate_commands_out_of_the_worker_prompt(tmp_path: Path) -> None:
+    repo = _setup_repo(tmp_path)
+    issue = Issue(7, "Build widget", "Widget", ["standard-risk"], "me")
+    gates = GatesConfig(test="pytest -q", lint="ruff check .", auto_fix=["ruff format ."])
+
+    text = build_query_file(
+        repo,
+        issue,
+        tmp_path / "worker.md",
+        gates=gates,
+        scope_limits=(5, 100),
+        runner_owns_checks=True,
+        file_only=True,
+    ).read_text("utf-8")
+
+    assert "The runner runs all tests and lint after you exit." in text
+    assert "one assistant response with a parallel patch call for each file to edit" in text
+    assert "including the regression tests for behavior changes" in text
+    assert "The terminal is unavailable" in text and "git diff --stat" not in text
+    assert text.index("## Verification for this issue") < text.index("## GitHub Issue #7")
+    assert "Evidence: runner checks pending" in text
+    assert all(command not in text for command in (gates.test, gates.lint, *gates.auto_fix))
 
 
 def test_templates_extract_pr_summary_and_decision_needed() -> None:
@@ -353,6 +380,7 @@ def test_executor_escalates_from_free_to_paid_with_handoff_on_gate_failure(tmp_p
 
     seen_providers: list[str] = []
     seen_queries: list[str] = []
+    repair_sessions: list[str] = []
 
     class EscalationAdapter:
         name = "fake"
@@ -369,6 +397,7 @@ def test_executor_escalates_from_free_to_paid_with_handoff_on_gate_failure(tmp_p
             )
 
         def resume(self, session_id: str, prompt: str, acfg: AdapterRunConfig) -> RunResult:
+            repair_sessions.append(session_id)
             return RunResult(ok=True, exit_code=0, session_id=session_id, output="tried fix")
 
         def parse_usage(self, usage_file: Path) -> tuple[int, int, int]:
@@ -405,6 +434,7 @@ def test_executor_escalates_from_free_to_paid_with_handoff_on_gate_failure(tmp_p
     assert run is not None
     assert run["status"] == "pr_opened"
     assert seen_providers == ["openrouter", "copilot"]
+    assert repair_sessions == ["s-openrouter"]
     assert "---HANDOFF---" in seen_queries[1]
     assert "AssertionError: bad free code" in seen_queries[1]
     store.close()
@@ -466,7 +496,9 @@ def test_executor_skips_stale_model_and_falls_through_chain(tmp_path: Path) -> N
     store.close()
 
 
-def _turn_budget_executor(tmp_path: Path, *, writes_code: bool) -> tuple[Any, Any, list[int]]:
+def _turn_budget_executor(
+    tmp_path: Path, *, writes_code: bool, repair_runs_out: bool = False
+) -> tuple[Any, Any, list[int]]:
     repo = _setup_repo(tmp_path)
     store = StateStore(tmp_path / "state.db")
     cfg = _make_config()
@@ -489,6 +521,14 @@ def _turn_budget_executor(tmp_path: Path, *, writes_code: bool) -> tuple[Any, An
         def resume(self, session_id: str, prompt: str, acfg: AdapterRunConfig) -> RunResult:
             resume_turns.append(acfg.max_turns)
             (acfg.worktree / "feat.py").write_text("def ok(): return 1\n", encoding="utf-8")
+            if repair_runs_out:
+                return RunResult(
+                    ok=False,
+                    exit_code=125,
+                    session_id=session_id,
+                    error="Turn budget exhausted (8/8)",
+                    turns_exhausted=True,
+                )
             return RunResult(
                 ok=True,
                 exit_code=0,
@@ -524,9 +564,14 @@ def _turn_budget_executor(tmp_path: Path, *, writes_code: bool) -> tuple[Any, An
     return ex, store, resume_turns
 
 
-def test_executor_sends_out_of_turns_work_to_the_gate_repair_loop(tmp_path: Path) -> None:
+@pytest.mark.parametrize("repair_runs_out", [False, True])
+def test_executor_sends_out_of_turns_work_to_the_gate_repair_loop(
+    tmp_path: Path, repair_runs_out: bool
+) -> None:
     # Runs 17 and 19 (#28): 35/35 turns with 367/371 tests passing went straight to a human.
-    ex, store, resume_turns = _turn_budget_executor(tmp_path, writes_code=True)
+    ex, store, resume_turns = _turn_budget_executor(
+        tmp_path, writes_code=True, repair_runs_out=repair_runs_out
+    )
     issue = Issue(30, "Feature", "- [ ] a\n- [ ] b\n- [ ] c", ["standard-risk"], "me")
     run = store.get_run(ex.run_issue(issue))
     assert run is not None and run["status"] == "pr_opened"
@@ -541,6 +586,81 @@ def test_executor_still_escalates_out_of_turns_with_no_changes(tmp_path: Path) -
     assert run is not None and run["status"] == "needs_human"
     assert "Turn budget exhausted" in run["error"]
     assert resume_turns == []
+    store.close()
+
+
+def test_fresh_gate_repair_uses_the_ticket_and_failure_on_the_same_worktree(
+    tmp_path: Path,
+) -> None:
+    repo = _setup_repo(tmp_path)
+    store = StateStore(tmp_path / "state.db")
+    cfg = _make_config()
+    cfg = dataclasses.replace(cfg, worker=dataclasses.replace(cfg.worker, fresh_gate_repairs=True))
+    prompts = []
+    gate_results = []
+
+    class FreshRepairAdapter:
+        name = "fake"
+
+        def run_once(self, acfg: AdapterRunConfig) -> RunResult:
+            prompt = acfg.query_file.read_text(encoding="utf-8")
+            prompts.append(prompt)
+            path = acfg.worktree / "pricing.py"
+            if len(prompts) == 1:
+                path.write_text("price = 750\n", encoding="utf-8")
+                return RunResult(ok=True, exit_code=0, total_tokens=50, session_id="implementation")
+            assert path.read_text(encoding="utf-8") == "price = 750\n"
+            assert acfg.max_turns == cfg.worker.test_fix_max_turns
+            path.write_text("price = 749\n", encoding="utf-8")
+            return RunResult(
+                ok=False,
+                exit_code=125,
+                total_tokens=20,
+                session_id="repair",
+                turns_exhausted=True,
+                error="Turn budget exhausted",
+            )
+
+        def resume(self, *_args: object) -> RunResult:
+            pytest.fail("The gate repair should use a fresh session")
+
+    def gates(worktree: Path, *_args: Any, **_kwargs: Any) -> GateResult:
+        passed = (worktree / "pricing.py").read_text(encoding="utf-8") == "price = 749\n"
+        gate_results.append(passed)
+        return GateResult(
+            passed=passed,
+            failed_gate=None if passed else "test",
+            output_tail="" if passed else "AssertionError: got 750; expected 749",
+        )
+
+    class PassReviewer:
+        def review(self, *_args: Any, **_kwargs: Any) -> ReviewResult:
+            return ReviewResult(verdict="PASS", engine_used="agy")
+
+    ex = IssueExecutor(
+        config=cfg,
+        state=store,
+        gh=FakeGH(),  # type: ignore[arg-type]
+        worktrees=WorktreeManager(repo, default_branch="main"),
+        adapter=FreshRepairAdapter(),  # type: ignore[arg-type]
+        reviewer=PassReviewer(),  # type: ignore[arg-type]
+        gate_runner=gates,
+    )
+    issue = Issue(
+        32,
+        "Discount rounding",
+        "## Acceptance criteria\n- [ ] Round the final price down to whole cents.",
+        ["standard-risk"],
+        "me",
+    )
+    run = store.get_run(ex.run_issue(issue))
+    assert run and run["status"] == "pr_opened" and run["session_id"] == "repair"
+    assert len(prompts) == 2
+    assert "Round the final price down" in prompts[1]
+    assert "got 750; expected 749" in prompts[1]
+    assert "STATIC_PROMPT_RULES" not in prompts[1]
+    assert gate_results == [False, True]
+    assert store.issue_total_tokens(cfg.repo, issue.number) == 70
     store.close()
 
 
@@ -600,7 +720,10 @@ def test_executor_continues_from_a_saved_resume_point(tmp_path: Path) -> None:
     store.close()
 
 
-def test_session_cumulative_resume_usage_books_only_the_delta(tmp_path: Path) -> None:
+@pytest.mark.parametrize("recorder_enabled", [False, True])
+def test_session_cumulative_resume_usage_books_only_the_delta(
+    tmp_path: Path, recorder_enabled: bool
+) -> None:
     """Hermes `--resume` reports the whole session's tokens: book the increase, not the sum."""
     repo = _setup_repo(tmp_path)
     store = StateStore(tmp_path / "state.db")
@@ -619,6 +742,19 @@ def test_session_cumulative_resume_usage_books_only_the_delta(tmp_path: Path) ->
                 uncached_tokens=10_000,
                 total_tokens=12_000,
                 requests=3,
+                cache_read_tokens=1_800,
+                output_tokens=200,
+                provider_usage=usage_fields(
+                    {
+                        "uncached_tokens": 10_000,
+                        "total_tokens": 14_000,
+                        "api_calls": 4,
+                        "cache_read_tokens": 3_800,
+                        "output_tokens": 200,
+                    }
+                )
+                if recorder_enabled
+                else None,
             )
 
         def resume(self, session_id: str, prompt: str, acfg: AdapterRunConfig) -> RunResult:
@@ -630,8 +766,21 @@ def test_session_cumulative_resume_usage_books_only_the_delta(tmp_path: Path) ->
                 output="---PR_SUMMARY---\nSummary: fixed\n---PR_SUMMARY---",
                 uncached_tokens=10_400,
                 total_tokens=19_000,
-                requests=1,
+                requests=4,
+                cache_read_tokens=8_200,
+                output_tokens=400,
                 cumulative_usage=True,
+                provider_usage=usage_fields(
+                    {
+                        "uncached_tokens": 500,
+                        "total_tokens": 8_000,
+                        "api_calls": 2,
+                        "cache_read_tokens": 7_200,
+                        "output_tokens": 300,
+                    }
+                )
+                if recorder_enabled
+                else None,
             )
 
         def parse_usage(self, usage_file: Path) -> tuple[int, int, int]:
@@ -667,9 +816,109 @@ def test_session_cumulative_resume_usage_books_only_the_delta(tmp_path: Path) ->
     )
     ex.run_issue(issue)
     rows = store._conn.execute(
-        "SELECT stage, uncached_tokens, total_tokens FROM usage_ledger ORDER BY id"
+        "SELECT stage, uncached_tokens, total_tokens, requests, cache_read_tokens, output_tokens "
+        "FROM usage_ledger ORDER BY id"
     ).fetchall()
-    assert [tuple(r) for r in rows] == [
-        ("hermes_implement", 10_000, 12_000),
-        ("fresh_review", 400, 7_000),
-    ]
+    expected = (
+        [
+            ("hermes_implement", 10_000, 14_000, 4, 3_800, 200),
+            ("fresh_review", 500, 8_000, 2, 7_200, 300),
+        ]
+        if recorder_enabled
+        else [
+            ("hermes_implement", 10_000, 12_000, 3, 1_800, 200),
+            ("fresh_review", 400, 7_000, 1, 6_400, 200),
+        ]
+    )
+    assert [tuple(r) for r in rows] == expected
+
+
+@pytest.mark.parametrize("stop_at", ["fallback", "gate repair", "review repair"])
+def test_issue_budget_blocks_next_attempt_across_stages(tmp_path: Path, stop_at: str) -> None:
+    repo = _setup_repo(tmp_path)
+    store = StateStore(tmp_path / "state.db")
+    cfg = _make_config()
+    cfg = dataclasses.replace(
+        cfg, quota=dataclasses.replace(cfg.quota, max_total_tokens_per_issue=100)
+    )
+    issue = Issue(10, "Add feature", "- [ ] Add module", ["standard-risk"], "me")
+    store.record_usage(
+        provider="openrouter",
+        model="previous:free",
+        repo=cfg.repo,
+        issue_number=issue.number,
+        risk_tier="standard-risk",
+        uncached_tokens=0,
+        total_tokens=20,
+        is_free=True,
+    )
+    store.record_usage(
+        provider="openrouter",
+        model="previous:free",
+        repo=cfg.repo,
+        issue_number=11,
+        risk_tier="standard-risk",
+        uncached_tokens=0,
+        total_tokens=200,
+        is_free=True,
+    )
+    gh = FakeGH()
+    worker_calls = []
+    review_calls = []
+
+    class FakeAdapter:
+        name = "fake"
+
+        def run_once(self, acfg: AdapterRunConfig) -> RunResult:
+            worker_calls.append(acfg.remaining_tokens)
+            (acfg.worktree / "feat.py").write_text("x = 1\n", encoding="utf-8")
+            return RunResult(
+                ok=stop_at != "fallback",
+                exit_code=1 if stop_at == "fallback" else 0,
+                session_id="sess-1",
+                rate_limited=stop_at == "fallback",
+                total_tokens=60 if stop_at == "review repair" else 80,
+                requests=1,
+            )
+
+        def resume(self, *_args: object) -> RunResult:
+            pytest.fail("The runner resumed a worker after the issue spent its budget")
+
+    def fake_review(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        review_calls.append(cmd[0])
+        reply = {
+            "response": {
+                "verdict": "FAIL",
+                "findings": [
+                    {"sev": "block", "file": "feat.py:1", "issue": "incorrect", "fix": "fix"}
+                ],
+            },
+            "usage": {"input_tokens": 18, "output_tokens": 2},
+        }
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(reply), "")
+
+    manager = WorktreeManager(repo, default_branch="main")
+    executor = IssueExecutor(
+        config=cfg,
+        state=store,
+        gh=gh,
+        worktrees=manager,  # type: ignore[arg-type]
+        adapter=FakeAdapter(),  # type: ignore[arg-type]
+        reviewer=Reviewer(cfg, runner=fake_review),
+        gate_runner=lambda *args, **kwargs: GateResult(
+            passed=stop_at != "gate repair",
+            failed_gate="test",
+        ),
+    )
+
+    run_id = executor.run_issue(issue)
+    run = store.get_run(run_id)
+    assert run and run["status"] == "needs_human"
+    assert "Issue token budget exhausted" in run["error"]
+    assert worker_calls == [80]
+    assert review_calls == (["agy"] if stop_at == "review repair" else [])
+    assert store.issue_total_tokens(cfg.repo, issue.number) == 100
+    assert gh.prs == []
+    with pytest.raises(RuntimeError, match="Issue token budget exhausted"):
+        executor.run_issue(issue)
+    assert (manager.worktree_path(issue.number) / "feat.py").is_file()

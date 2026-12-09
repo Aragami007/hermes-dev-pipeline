@@ -12,6 +12,8 @@ from hermes_runner.adapters.base import (
     RunResult,
     looks_rate_limited,
     parse_usage_json,
+    read_usage_report,
+    usage_fields,
     which_binary,
 )
 
@@ -53,25 +55,25 @@ class ClaudeAdapter:
 
         out = res.stdout.strip()
         sid = session_id
+        report = read_usage_report(cfg.usage_file)
         try:
             data = json.loads(out) if out else {}
             if isinstance(data, dict):
                 sid = str(data.get("session_id") or sid or "") or None
                 out = str(data.get("result") or out)
+                if isinstance(data.get("usage"), dict):
+                    report = {**data["usage"], "turns": data.get("num_turns"), **report}
         except json.JSONDecodeError:
             pass
         rl = looks_rate_limited(f"{out}\n{res.stderr}")
-        uncached, total, reqs = self.parse_usage(cfg.usage_file)
         return RunResult(
             ok=(res.returncode == 0 and not rl),
             exit_code=res.returncode,
             session_id=sid,
             output=out,
-            uncached_tokens=uncached,
-            total_tokens=total,
-            requests=reqs,
             rate_limited=rl,
             error=res.stderr.strip() if res.returncode != 0 else "",
+            **usage_fields(report, cache_exclusive=True),
         )
 
     def run_once(self, cfg: AdapterRunConfig) -> RunResult:

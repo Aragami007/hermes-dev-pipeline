@@ -12,11 +12,20 @@ from hermes_runner.config import GatesConfig
 
 
 def truncate_tail(text: str, *, lines: int = 80) -> str:
-    """Keep only the tail N lines of failing gate output before feeding to --resume (T7)."""
-    raw = text.splitlines()
-    if len(raw) <= lines:
-        return "\n".join(raw)
-    return "\n".join(raw[-lines:])
+    """Keep failing pytest IDs and a bounded gate-output excerpt."""
+    if lines <= 0:
+        return ""
+    tail = "\n".join(text.splitlines()[-lines:])
+    if len(tail) <= 6_000:
+        return tail
+    failures = [
+        line.split(maxsplit=2)[1][:160]
+        for line in tail.splitlines()
+        if line.startswith(("FAILED ", "ERROR ")) and len(line.split()) >= 2
+    ][:10]
+    heading = f"Failing tests: {', '.join(failures)}\n" if failures else ""
+    prefix = f"{heading}[Output clipped]\n"
+    return prefix + tail[-(6_000 - len(prefix)) :]
 
 
 @dataclass(frozen=True)

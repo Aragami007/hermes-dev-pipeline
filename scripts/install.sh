@@ -83,6 +83,20 @@ isolate_worker_env() {
   )
 }
 
+enable_usage_recorder() {
+  if ! command -v hermes >/dev/null 2>&1; then
+    return
+  fi
+  local target="${PROFILE_DIR}/plugins/hermes-runner-usage"
+  mkdir -p -- "${PROFILE_DIR}/plugins"
+  if [[ ! -e "$target" && ! -L "$target" ]]; then
+    ln -s -- "${REPO_ROOT}/runner/src/hermes_runner/usage_plugin" "$target"
+  fi
+  if ! HERMES_HOME="$HERMES_HOME" hermes -p issue-runner plugins enable hermes-runner-usage +      </dev/null >/dev/null; then
+    echo "  note: Hermes provider usage recorder could not be enabled" >&2
+  fi
+}
+
 if [[ "$TUNE_LIVE" == "true" ]]; then
   if [[ ! -f "${HERMES_HOME}/config.yaml" || ! -f "${PROFILE_DIR}/config.yaml" ||
         ! -w "$HERMES_HOME" || ! -w "$PROFILE_DIR" ||
@@ -121,7 +135,11 @@ print(json.dumps(overrides))
   # Fail a 429 at once so the runner cools the model down and walks its chain; Hermes would
   # otherwise sleep out a 600s Retry-After and the worker dies on its deadline (run 18).
   hermes -p issue-runner config set agent.api_max_retries 1
+  hermes -p issue-runner config set tool_output.max_bytes 12000
+  hermes -p issue-runner config set tool_output.max_lines 300
+  hermes -p issue-runner config set file_read_max_chars 24000
   isolate_worker_env
+  enable_usage_recorder
   echo "Hermes tuning saved. Use a fresh chat to load the updated session defaults."
   exit 0
 fi
@@ -202,6 +220,10 @@ memory:
 agent:
   run_budget_seconds: 1200
   api_max_retries: 1
+tool_output:
+  max_bytes: 12000
+  max_lines: 300
+file_read_max_chars: 24000
 platforms:
   discord:
     enabled: false
@@ -218,6 +240,8 @@ else
 fi
 # Keep SOUL.md empty so Hermes never injects persona tokens into 1:1 coding workers (T1)
 : > "${PROFILE_DIR}/SOUL.md"
+
+enable_usage_recorder
 
 # Copilot left Hermes core for the `github-copilot` plugin; without it in this profile every
 # `provider: copilot` chain entry fails with "Unknown provider 'copilot'".

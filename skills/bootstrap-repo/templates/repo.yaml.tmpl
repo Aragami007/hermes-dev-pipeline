@@ -16,6 +16,7 @@ notifications:
   github_progress_comment: true # maintain 1 edited live-checkpoint comment on the issue
 
 quota:
+  max_total_tokens_per_issue: 1000000  # includes cached input, output, retries, and reviews
   window_hours: 5
   safety_reserve_pct: 20        # stop dispatching on a provider at 80% of its 5h window
   approval_mode: whatsapp-plan  # whatsapp-plan | auto
@@ -44,9 +45,12 @@ worker:
   profile: issue-runner         # Hermes-specific isolated profile
   toolsets: ["terminal", "file", "search"]
   skills: ["tdd", "ponytail"]
-  test_fix_max_turns: 8
-  review_fix_max_turns: 10
-  log_tail_lines: 80
+  test_fix_max_attempts: 1
+  fresh_gate_repairs: true
+  runner_owns_checks: true
+  test_fix_max_turns: 4
+  review_fix_max_turns: 5
+  log_tail_lines: 50
 
 models:
   # Policy: OpenRouter :free + Copilot Pro only (no agy / openai-codex). Verified IDs only — see
@@ -63,7 +67,7 @@ models:
     standard:
       max_turns: 25
       run_budget_seconds: 900
-      review_effort: high
+      review_effort: medium
       escalate_from_fast: true
       chain:
         - { provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free", reasoning: medium }
@@ -83,5 +87,5 @@ models:
     max_diff_files_standard: 25
     max_diff_lines_standard: 1500
     chain:
-      - { engine: hermes, provider: copilot, model: "gpt-4.1", reasoning: high }
-      - { engine: hermes, provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free", reasoning: high }
+      - { engine: hermes, provider: copilot, model: "gpt-4.1" }
+      - { engine: hermes, provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free" }

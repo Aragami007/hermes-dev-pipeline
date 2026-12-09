@@ -6,9 +6,9 @@ import json
 import re
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypedDict, runtime_checkable
 
 _RATE_LIMIT_RE = re.compile(
     r"(?i)(?:\b429\b|rate[- ]?limit|too many requests|quota exceeded|temporarily unavailable)"
@@ -43,6 +43,7 @@ class AdapterRunConfig:
     skills: list[str] = field(default_factory=lambda: ["tdd", "ponytail"])
     on_event: Callable[[str], None] | None = None
     scope_error: Callable[[], str | None] | None = None
+    remaining_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ class RunResult:
     output: str = ""
     uncached_tokens: int | None = None
     total_tokens: int = 0
-    requests: int = 1
+    requests: int | None = None
     rate_limited: bool = False
     timed_out: bool = False
     turns_exhausted: bool = False
@@ -63,6 +64,22 @@ class RunResult:
     # Token counts cover the whole session, not this call (Hermes `--resume`): the executor
     # books the increase over the session's previous report.
     cumulative_usage: bool = False
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    output_tokens: int | None = None
+    token_usage_known: bool = False
+    provider_usage: UsageFields | None = None
+
+    @property
+    def has_token_usage(self) -> bool:
+        return self.token_usage_known or self.total_tokens > 0
+
+    def with_provider_usage(self) -> RunResult:
+        """Reconcile per-invocation usage with the provider response totals."""
+        observed = self.provider_usage
+        if observed is not None and observed["total_tokens"] >= self.total_tokens:
+            return replace(self, **observed, provider_usage=None)
+        return self
 
 
 @runtime_checkable
@@ -80,13 +97,14 @@ class RunnerAdapter(Protocol):
     def check_installed(self) -> tuple[bool, str]: ...
 
 
-def _to_int(val: object) -> int:
-    if val is None or isinstance(val, bool):
-        return 0
+def _to_count(value: object) -> int | None:
+    if not isinstance(value, (int, str)) or isinstance(value, bool):
+        return None
     try:
-        return int(val)
-    except (TypeError, ValueError, OverflowError):
-        return 0
+        result = int(value)
+    except ValueError:
+        return None
+    return result if result >= 0 else None
 
 
 def read_usage_report(usage_file: Path) -> dict:
@@ -104,51 +122,70 @@ def parse_usage_json(usage_file: Path) -> tuple[int, int, int]:
 
 
 def usage_counts(data: dict, *, cache_exclusive: bool = False) -> tuple[int | None, int, int]:
-    """Return (uncached_input, total, requests).
+    """Keep the adapter protocol's legacy three-value usage interface."""
+    usage = usage_fields(data, cache_exclusive=cache_exclusive)
+    requests = usage["requests"]
+    return usage["uncached_tokens"], usage["total_tokens"], requests if requests is not None else 1
 
-    Hermes has reported `input_tokens` both net of cache reads (run 7: total = input + cache +
-    output) and gross (2026-12-09 `chat`: total = input + output). A known total settles which:
-    if it already counts the cache on top of the input, the input is net. Without a total,
-    `cache_exclusive` decides; an input smaller than the cache can only be net.
-    """
+
+class UsageFields(TypedDict):
+    uncached_tokens: int | None
+    total_tokens: int
+    requests: int | None
+    cache_read_tokens: int | None
+    cache_write_tokens: int | None
+    output_tokens: int | None
+    token_usage_known: bool
+
+
+def usage_fields(data: dict, *, cache_exclusive: bool = False) -> UsageFields:
+    """Normalize gross/net input reports and preserve missing counters."""
     tokens = data.get("tokens") if isinstance(data.get("tokens"), dict) else {}
-    input_value = data.get("input_tokens")
-    if input_value is None:
-        input_value = tokens.get("input")
-    inp = _to_int(input_value)
-    out = _to_int(data.get("output_tokens") or tokens.get("output"))
-    cached = _to_int(
-        data.get("cached_tokens") or data.get("cache_read_tokens") or tokens.get("cache_read")
+
+    def count(*values: object) -> int | None:
+        return next((value for value in map(_to_count, values) if value is not None), None)
+
+    inp = count(data.get("input_tokens"), tokens.get("input"))
+    out = count(data.get("output_tokens"), tokens.get("output"))
+    cache_read = count(
+        data.get("cache_read_tokens"),
+        data.get("cached_input_tokens"),
+        data.get("cached_tokens"),
+        data.get("cache_read_input_tokens"),
+        tokens.get("cache_read"),
     )
-    cache_write = _to_int(data.get("cache_write_tokens") or tokens.get("cache_write"))
-    reported_total = _to_int(data.get("total_tokens") or tokens.get("total"))
-    if reported_total and cached + cache_write:
-        cache_exclusive = reported_total >= inp + cached + cache_write
-    uncached = next(
-        (
-            _to_int(data[key])
-            for key in ("uncached_tokens", "uncached_input_tokens")
-            if data.get(key) is not None
-        ),
-        (inp if cache_exclusive or inp < cached + cache_write else inp - cached - cache_write)
-        if input_value is not None
-        else None,
+    cache_write = count(
+        data.get("cache_write_tokens"),
+        data.get("cache_creation_input_tokens"),
+        tokens.get("cache_write"),
     )
-    total = reported_total or (inp + out) or uncached
-    requests = next(
-        (
-            _to_int(value)
-            for value in (
-                data.get("api_calls"),
-                data.get("requests"),
-                data.get("turns"),
-                tokens.get("calls"),
-            )
-            if value is not None
-        ),
-        1,
+    cached = (cache_read or 0) + (cache_write or 0)
+    total = count(data.get("total_tokens"), tokens.get("total"))
+    uncached = count(data.get("uncached_tokens"), data.get("uncached_input_tokens"))
+    if inp is not None and uncached is None:
+        if cached and total is not None:
+            if out is not None:
+                gross_total = inp + out
+                if total == gross_total:
+                    cache_exclusive = False
+                elif total == gross_total + cached:
+                    cache_exclusive = True
+            else:
+                # Legacy reports sometimes omit output. Respect the adapter's known input format.
+                cache_exclusive = cache_exclusive or total >= inp + cached
+        uncached = inp if cache_exclusive or inp < cached else inp - cached
+    requests = count(
+        data.get("api_calls"), data.get("requests"), data.get("turns"), tokens.get("calls")
     )
-    return max(0, uncached) if uncached is not None else None, max(0, total or 0), max(0, requests)
+    return UsageFields(
+        uncached_tokens=uncached,
+        total_tokens=total if total is not None else (uncached or 0) + cached + (out or 0),
+        requests=requests,
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
+        output_tokens=out,
+        token_usage_known=total is not None or (uncached is not None and out is not None),
+    )
 
 
 def which_binary(binary: str) -> tuple[bool, str]:

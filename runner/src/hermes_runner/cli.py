@@ -273,6 +273,9 @@ def _cmd_run_issue(args: argparse.Namespace) -> int:
         run = state.get_run(run_id)
         print(f"Run #{run_id}: status={run['status'] if run else 'unknown'}")
         return 0 if run and run["status"] in ("pr_opened", "awaiting_human") else 1
+    except (LockError, RuntimeError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     finally:
         state.close()
 
@@ -322,20 +325,24 @@ def _resume_decision_for_repo(
     issue_number: int,
     choice: str,
 ) -> tuple[bool, str]:
-    run = state.get_latest_run(cfg.repo, issue_number)
-    if not run or run["status"] != "awaiting_human":
-        return False, f"No awaiting_human run found for {cfg.repo} #{issue_number}."
-    gh = GitHubClient(cfg.repo, cwd=repo_path)
-    wt_mgr = WorktreeManager(
-        repo_path,
-        default_branch=cfg.default_branch,
-        blocked_secret_globs=cfg.security.blocked_secret_globs,
-    )
-    notifier = Notifier(cfg.notifications)
-    issue = gh.get_issue(issue_number)
-    IssueExecutor(
-        config=cfg, state=state, gh=gh, worktrees=wt_mgr, notifier=notifier
-    ).resume_decision(int(run["id"]), issue, choice)
+    lock_file = default_state_dir() / "locks" / f"{repo_path.name}.lock"
+    try:
+        with repo_lock(lock_file):
+            run = state.get_latest_run(cfg.repo, issue_number)
+            if not run or run["status"] != "awaiting_human":
+                return False, f"No awaiting_human run found for {cfg.repo} #{issue_number}."
+            gh = GitHubClient(cfg.repo, cwd=repo_path)
+            wt_mgr = WorktreeManager(
+                repo_path,
+                default_branch=cfg.default_branch,
+                blocked_secret_globs=cfg.security.blocked_secret_globs,
+            )
+            issue = gh.get_issue(issue_number)
+            IssueExecutor(config=cfg, state=state, gh=gh, worktrees=wt_mgr).resume_decision(
+                int(run["id"]), issue, choice
+            )
+    except (LockError, RuntimeError) as exc:
+        return False, str(exc)
     return True, f"Resumed {cfg.repo} #{issue_number} with choice '{choice}'."
 
 

@@ -12,6 +12,8 @@ from hermes_runner.adapters.base import (
     RunResult,
     looks_rate_limited,
     parse_usage_json,
+    read_usage_report,
+    usage_fields,
     which_binary,
 )
 
@@ -39,6 +41,7 @@ class CustomAdapter:
             "model": cfg.model,
             "session_id": session_id,
             "usage_file": str(cfg.usage_file),
+            "remaining_tokens": "" if cfg.remaining_tokens is None else str(cfg.remaining_tokens),
         }
         return [arg.format(**mapping) for arg in self.command_template]
 
@@ -54,21 +57,24 @@ class CustomAdapter:
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return RunResult(ok=False, exit_code=124, timed_out=True, error="custom timed out")
+            return RunResult(
+                ok=False,
+                exit_code=124,
+                timed_out=True,
+                error="custom timed out",
+                **usage_fields(read_usage_report(cfg.usage_file)),
+            )
         except OSError as exc:
             return RunResult(ok=False, exit_code=127, error=str(exc))
 
         rl = looks_rate_limited(f"{res.stdout}\n{res.stderr}")
-        uncached, total, reqs = self.parse_usage(cfg.usage_file)
         return RunResult(
             ok=(res.returncode == 0 and not rl),
             exit_code=res.returncode,
             output=res.stdout.strip(),
-            uncached_tokens=uncached,
-            total_tokens=total,
-            requests=reqs,
             rate_limited=rl,
             error=res.stderr.strip() if res.returncode != 0 else "",
+            **usage_fields(read_usage_report(cfg.usage_file)),
         )
 
     def run_once(self, cfg: AdapterRunConfig) -> RunResult:

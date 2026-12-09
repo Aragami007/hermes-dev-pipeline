@@ -7,6 +7,9 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from hermes_runner.adapters.base import RunResult
 from hermes_runner.config import ModelsConfig, RepoConfig, ReviewConfig, ReviewEngineSpec
 from hermes_runner.github import Issue
 from hermes_runner.reviewer import (
@@ -174,6 +177,42 @@ def test_invalid_or_missing_review_cannot_approve_a_change(tmp_path: Path) -> No
     assert reviewer.review(repo, "main", issue).verdict == "ESCALATE"
 
 
+@pytest.mark.parametrize("valid", [True, False])
+def test_review_attempt_uses_shared_budget_before_next_attempt(tmp_path: Path, valid: bool) -> None:
+    repo = _make_git_repo(tmp_path)
+    (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
+    config = RepoConfig(repo="acme/demo")
+    issue = Issue(1, "Change", "Change app.py", ["high-risk"], "me")
+    spent = 0
+    calls = []
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd[0])
+        report = {
+            "result": {"verdict": "PASS", "findings": []} if valid else "malformed",
+            "usage": {"input_tokens": 90, "output_tokens": 10},
+        }
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(report), "")
+
+    def record(usage: RunResult) -> None:
+        nonlocal spent
+        spent += usage.total_tokens
+
+    result = Reviewer(config, runner=fake_run).review(
+        repo,
+        "main",
+        issue,
+        tier="heavy",
+        risk_tier="high-risk",
+        remaining_tokens=lambda: 100 - spent,
+        on_usage=record,
+    )
+    assert result.verdict == "ESCALATE"
+    assert "Issue token budget exhausted" in result.escalate_reason
+    assert spent == 100
+    assert calls == ["agy"]
+
+
 def test_hermes_review_gets_schema_and_valid_json_survives_nonzero_exit(tmp_path: Path) -> None:
     repo = _make_git_repo(tmp_path)
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
@@ -210,9 +249,12 @@ def test_hermes_review_gets_schema_and_valid_json_survives_nonzero_exit(tmp_path
         code, output = next(outputs)
         return subprocess.CompletedProcess(cmd, code, stdout=output, stderr="")
 
-    res = Reviewer(cfg, runner=fake_run).review(repo, "main", Issue(1, "C", "c", [], "me"))
+    res = Reviewer(cfg, runner=fake_run).review(
+        repo, "main", Issue(1, "C", "c", [], "me"), tier="fast"
+    )
     assert res.verdict == "PASS" and res.engine_used == "hermes"
     assert cmds[0][cmds[0].index("--format") + 1] == "stream-json"
+    assert all(cmd[cmd.index("--reasoning") + 1] == "low" for cmd in cmds)
     # Engines without a --json-schema flag must see the schema in the prompt itself.
     assert '"required":["verdict","findings"]' in prompts[0]
     # Gates already ran green: reviewers must not re-litigate test results.

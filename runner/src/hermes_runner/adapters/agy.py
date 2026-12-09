@@ -12,7 +12,8 @@ from hermes_runner.adapters.base import (
     RunResult,
     looks_rate_limited,
     parse_usage_json,
-    usage_counts,
+    read_usage_report,
+    usage_fields,
     which_binary,
 )
 from hermes_runner.adapters.process import run_worker
@@ -63,7 +64,7 @@ class AgyAdapter:
 
         out = res.stdout.strip()
         sid = session_id
-        uncached, total, reqs = None, 0, 1
+        report = read_usage_report(cfg.usage_file)
         model = ""
         try:
             data = json.loads(out) if out else {}
@@ -75,26 +76,22 @@ class AgyAdapter:
                 usage = data.get("usage")
                 model = str(data.get("model") or "")
                 if isinstance(usage, dict):
-                    uncached, total, reqs = usage_counts({**usage, "turns": data.get("num_turns")})
-                elif data.get("num_turns"):
-                    reqs = int(data["num_turns"])
+                    report = {**usage, "turns": data.get("num_turns"), **report}
+                elif data.get("num_turns") is not None:
+                    report.setdefault("turns", data["num_turns"])
         except (json.JSONDecodeError, TypeError, ValueError):
             pass
-        if total == 0 and cfg.usage_file.is_file():
-            uncached, total, reqs = self.parse_usage(cfg.usage_file)
         rl = not stopped and res.returncode != 0 and looks_rate_limited(f"{res.stderr}\n{out}")
         return RunResult(
             ok=(res.returncode == 0 and not rl),
             exit_code=res.returncode,
             session_id=sid,
             output=out,
-            uncached_tokens=uncached,
-            total_tokens=total,
-            requests=reqs,
             rate_limited=rl,
             timed_out=bool(stopped and res.returncode == 124),
             error=stopped or (res.stderr.strip() if res.returncode != 0 else ""),
             model=model,
+            **usage_fields(report),
         )
 
     def run_once(self, cfg: AdapterRunConfig) -> RunResult:
