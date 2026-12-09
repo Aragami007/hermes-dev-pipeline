@@ -1,7 +1,24 @@
 # Repository State Snapshot
 
-- **Status:** Implementation complete and verified (Phases 1–6 + post-review hardening fixes).
-- **Verification:** `uv run pytest` (77 passed), ruff check + format clean. 2026-12-09 audit: live pilot (`Aragami007/hermes-pilot` #1, #3) opened Draft PRs end-to-end on free/Copilot models; see [docs/STALE_MODELS.md](docs/STALE_MODELS.md).
+- **Status:** Implementation complete; in live pilot on `Aragami007/ask-swift`, hardened from what the pilot found.
+- **Verification:** `uv run pytest` (89 passed), ruff check + format clean.
+- **Live pilot (2026-12-09):** `hermes-pilot` #1, #3 opened PRs end-to-end on free/Copilot models. `ask-swift` #28 and #26 went issue → Codex → gates → review → PR → human merge (PRs #38, #40); #27 is in progress. Model policy: [docs/STALE_MODELS.md](docs/STALE_MODELS.md).
+
+## Pilot Fixes (2026-12-09)
+
+- `0986650`, `3372e17`: name turn-budget exhaustion; hand out-of-turns work with a diff to the gate-repair loop.
+- `5d8243f`, `7612d23`: `:free` models are paced by RPD only; fail fast on 429 in the worker profile.
+- `bf75212`: local tag `hermes/resume/issue-N` makes the next run continue saved work instead of starting over.
+- `6ed42e7`: book Hermes usage as this call's own uncached spend (Hermes can report gross input, and `--resume` reports running session totals). Before this, the ledger overstated Codex ~50×.
+- `fd854b8`, `45d6a9d`: cap resumed workers at their own turn budget. Hermes freezes `--max-turns` at launch, so the cap reads Hermes' live `sessions.api_call_count`.
+- `137ec29`: a merged PR (`MERGED`) counts as a finished `Blocked by` dependency.
+- `0d7ece5`: default `merge_policy: human-review` opens PRs ready for review; a human still merges. Also fixes `hermes-runner push` (wrong keyword argument).
+
+## Known Gaps
+
+- **Orphaned gateway turns:** Hermes runs each turn in its gateway daemon, so killing the `hermes chat` client (deadline, turn cap, service stop) only detaches it, and the turn keeps running. Planned fix: before dispatch, refuse a worktree that still has a live `session_turn_leases` row; on stop, send `session.interrupt` from Hermes' own Python.
+- **Resume after a human decision:** if it runs out of turns, the run goes to `needs-human` without passing through gate repair.
+- **Routing:** dense tickets with fewer than 6 acceptance criteria stay on the free-first standard chain. Add the `heavy` label to send them to Codex.
 
 ## Completed Modules & Artifacts
 

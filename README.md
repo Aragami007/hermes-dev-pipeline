@@ -1,6 +1,6 @@
 # Paired `/bootstrap-repo` & `hermes-runner`
 
-A portable, Python-first agentic coding stack that turns specs or audit findings into verified Draft PRs with minimal token burn:
+A portable, Python-first agentic coding stack that turns specs or audit findings into verified, ready-for-review PRs with minimal token burn:
 
 1. **`/bootstrap-repo` (`skills/bootstrap-repo/`)** — 0-token template scaffolder that converts a spec or planning thread into an agent-ready GitHub repository (`AGENTS.md`, `STATE.md`, `.hermes/repo.yaml`, `.hermes/PROMPT.md`, issue template, 7 labels, architecture diagram, and `repos.yaml` registration).
 2. **`hermes-runner` (`runner/`)** — zero-token local GitHub issue orchestrator (`systemd --user` on Linux / `launchd` on macOS) with isolated 1:1 worker sessions, combined-pool 5-hour quota pacing, pluggable `RunnerAdapter`s, M2M JSON reviews, and AFK WhatsApp + GitHub Mobile control.
@@ -16,7 +16,7 @@ flowchart LR
   Gatekeeper --> Worker["1:1 Isolated Worktree Worker"]
   Worker --> Gates["0-Token Auto-Fix & Gates"]
   Gates --> Review["Fresh M2M JSON Review"]
-  Review --> PR["Draft PR + AFK Alerts"]
+  Review --> PR["PR ready for review + AFK Alerts"]
 ```
 
 - Full specification: [docs/SPEC.md](docs/SPEC.md)
@@ -26,7 +26,7 @@ flowchart LR
 ## Key Properties
 
 - **Single runtime pip dependency:** `pyyaml` only; Python 3.12+ stdlib (`sqlite3`, `fcntl`, `subprocess`, `json`, `re`, `pathlib`) for everything else.
-- **0-token mechanical plumbing:** polling, `Blocked by` resolution, worktrees, `auto_fix` (`ruff format`/`--fix`), test/lint gates, Draft PR creation, WhatsApp/GitHub templates, and pre-LLM command parsing all run in deterministic Python.
+- **0-token mechanical plumbing:** polling, `Blocked by` resolution, worktrees, `auto_fix` (`ruff format`/`--fix`), test/lint gates, PR creation (ready for review by default; a human merges), WhatsApp/GitHub templates, and pre-LLM command parsing all run in deterministic Python.
 - **Free-first 5-hour combined-pool pacer:** routes `fast`/`standard`/`heavy` tiers across OpenRouter `:free` (1,000 req/day), Copilot Pro, OpenAI Codex, Antigravity Gemini, and Claude while honoring per-provider 80% 5-hour caps and ~300-token git-worktree handoffs.
 - **Pluggable `RunnerAdapter`s:** supports `hermes` (default), `agy`, `codex`, `claude`, and `custom` via `worker.engine` in `.hermes/repo.yaml`.
 - **Tamper-proof & secure:** `gates.*` and `security.*` are always read from `origin/<default_branch>`, all subprocesses run with `shell=False`, untrusted authors are ignored at 0 tokens, and pre-push checks block secret files and default-branch pushes.
