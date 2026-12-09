@@ -343,24 +343,47 @@ def test_hermes_resume_result_is_flagged_session_cumulative(tmp_path: Path) -> N
 def test_hermes_resume_enforces_the_repair_turn_cap_itself(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Run 22: Hermes freezes --max-turns at launch (25) and refuses another value on --resume,
-    # so a 10-turn review repair ran 19 calls until the 900s deadline killed it.
+    # Hermes freezes --max-turns at launch and refuses another value on --resume (run 22), and its
+    # stream has no per-call event (run 25: an 8-turn gate repair ran 25 calls). Hermes' live
+    # session row counts the calls exactly.
+    import sqlite3
+
     monkeypatch.setattr(worker_process, "_SCOPE_CHECK_INTERVAL", 0.02)
-    lines = [
-        json.dumps({"type": "tool_use", "turn": n, "tool": "terminal", "detail": "pytest"})
-        for n in range(26, 40)
-    ]
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hh"))
+    db = tmp_path / "hh" / "profiles" / "issue-runner" / "state.db"
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, api_call_count INTEGER)")
+        conn.execute("INSERT INTO sessions VALUES ('sess-1', 25)")
     script = (
-        "import time\n"
-        + "".join(f"print({line!r}, flush=True)\n" for line in lines)
-        + "time.sleep(5)\n"
+        "import sqlite3, time\n"
+        f"conn = sqlite3.connect({str(db)!r})\n"
+        "for _ in range(30):\n"
+        "    conn.execute('UPDATE sessions SET api_call_count = api_call_count + 1')\n"
+        "    conn.commit()\n"
+        "    time.sleep(0.05)\n"
+        "time.sleep(5)\n"
     )
-    cfg = replace(_cfg(tmp_path), max_turns=10)
+    cfg = replace(_cfg(tmp_path), max_turns=8)
     started = time.monotonic()
-    result = HermesAdapter()._execute([sys.executable, "-c", script], cfg, turn_cap=10)
-    assert time.monotonic() - started < 3
+    result = HermesAdapter()._execute(
+        [sys.executable, "-c", script], cfg, session_id="sess-1", turn_cap=8
+    )
+    assert time.monotonic() - started < 4
     assert not result.ok and result.turns_exhausted
-    assert result.error.startswith("Turn budget exhausted (10/10)")
+    assert result.error.startswith("Turn budget exhausted (8/8)")
+    with sqlite3.connect(db) as conn:
+        calls = conn.execute("SELECT api_call_count FROM sessions").fetchone()[0]
+    assert 25 + 8 < calls < 25 + 15
+
+    # No readable session row: fall back to tool_use events, which can only stop early.
+    lines = [json.dumps({"type": "tool_use", "name": "terminal"}) for _ in range(12)]
+    tool_script = "import time\n" + "".join(f"print({ln!r}, flush=True)\n" for ln in lines)
+    tool_script += "time.sleep(5)\n"
+    result = HermesAdapter()._execute(
+        [sys.executable, "-c", tool_script], cfg, session_id="missing", turn_cap=8
+    )
+    assert result.turns_exhausted
 
     seen: dict[str, Any] = {}
 
@@ -372,4 +395,4 @@ def test_hermes_resume_enforces_the_repair_turn_cap_itself(
 
     monkeypatch.setattr(HermesAdapter, "_execute", fake_execute)
     HermesAdapter().resume("sess-1", "fix", cfg)
-    assert seen["turn_cap"] == 10 and "--max-turns" not in seen["cmd"]
+    assert seen["turn_cap"] == 8 and "--max-turns" not in seen["cmd"]

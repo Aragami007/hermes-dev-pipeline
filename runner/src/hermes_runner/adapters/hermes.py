@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import sqlite3
 import subprocess
 import tempfile
 from collections.abc import Callable
@@ -41,6 +43,29 @@ def failure_signature(tool_output: str) -> str | None:
     failed = sorted(set(_FAILED_LINE_RE.findall(text)))
     basis = "\n".join(failed) if failed else text[-400:]
     return _VOLATILE_RE.sub("#", basis)
+
+
+def session_api_calls(profile: str, session_id: str | None) -> int | None:
+    """Hermes' live API-call count for a session, read from its own state.db; None if unreadable."""
+    if not session_id:
+        return None
+    home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes").expanduser()
+    db = (
+        home / "state.db"
+        if profile in ("", "default")
+        else home / "profiles" / profile / "state.db"
+    )
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
+        try:
+            row = conn.execute(
+                "SELECT api_call_count FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return int(row[0]) if row and row[0] is not None else None
 
 
 class HermesAdapter:
@@ -93,11 +118,11 @@ class HermesAdapter:
         last_failure: str | None = None
         repeats = 0
         stall = ""
-        turns: set[Any] = set()
+        tool_uses = 0
 
         def on_stdout(raw_line: str) -> None:
             nonlocal session_id, stream_tokens, result_error, reported_exit
-            nonlocal last_failure, repeats, stall
+            nonlocal last_failure, repeats, stall, tool_uses
             line = raw_line.strip()
             if not line:
                 return
@@ -122,8 +147,8 @@ class HermesAdapter:
                         stall = f"Worker stalled: same failing output {repeats}x in a row"
                 else:
                     last_failure, repeats = sig, 1
-            if kind in ("tool_use", "turn", "progress") and event.get("turn") is not None:
-                turns.add(event["turn"])
+            if kind == "tool_use":
+                tool_uses += 1
             if kind in ("tool_use", "turn", "progress") and cfg.on_event:
                 turn = event.get("turn")
                 tool = event.get("detail") or event.get("name") or event.get("tool") or kind
@@ -139,8 +164,16 @@ class HermesAdapter:
 
         scope_error = cfg.scope_error
 
+        # Hermes' stream has no per-call event, so its live session row counts the calls. Without
+        # it, tool_use events stand in: a turn running tools in parallel counts more than once.
+        start_calls = session_api_calls(cfg.profile, session_id) if turn_cap else None
+
         def capped() -> bool:
-            return bool(turn_cap) and len(turns) > (turn_cap or 0)
+            if not turn_cap:
+                return False
+            now = session_api_calls(cfg.profile, session_id) if start_calls is not None else None
+            used = now - start_calls if now is not None and start_calls is not None else tool_uses
+            return used > turn_cap
 
         def stop_reason() -> str | None:
             if capped():
