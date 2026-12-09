@@ -87,10 +87,12 @@ def test_estimate_issue_tokens_cold_start_and_self_calibration(tmp_path: Path) -
 def test_plan_backlog_packs_combined_pool_and_respects_dependencies(tmp_path: Path) -> None:
     store = StateStore(tmp_path / "state.db")
     cfg = _make_config()
+    # :free is bounded by RPD, not tokens: 80% of 20 = 16 requests fits one 15-request issue.
+    cfg.quota.providers["openrouter"] = ProviderQuotaConfig(500_000, max_free_requests_per_day=20)
     now = 1_700_000_000.0
 
     # Each medium standard issue = 350k.
-    # OpenRouter 80% cap = 400k (fits 1), Copilot 80% = 400k (fits 1), Codex 80% = 720k (fits 2).
+    # OpenRouter RPD fits 1, Copilot 80% = 400k (fits 1), Codex 80% = 720k (fits 2).
     issues = [
         Issue(1, "First slice", "- [ ] a\n- [ ] b\n- [ ] c", ["standard-risk"], "me"),
         Issue(2, "Second slice", "- [ ] a\n- [ ] b\n- [ ] c", ["standard-risk"], "me"),
@@ -139,4 +141,29 @@ def test_handle_429_sets_cooldown_and_calibrates_provider_cap(tmp_path: Path) ->
     assert calibrated == 900_000
     assert store.is_cooled_down("copilot", "auto", now=now + 60) is True
     assert store.get_calibrated_cap("copilot") == 900_000
+    store.close()
+
+
+def test_plan_keeps_free_models_first_after_a_token_heavy_free_run(tmp_path: Path) -> None:
+    store = StateStore(tmp_path / "state.db")
+    now = 1_700_000_000.0
+    store.record_usage(
+        provider="openrouter",
+        model="qwen/qwen3-coder:free",
+        repo="acme/demo",
+        issue_number=28,
+        risk_tier="high-risk",
+        uncached_tokens=5_148_081,
+        total_tokens=5_165_567,
+        requests=35,
+        is_free=True,
+        ts=now - 60,
+    )
+    issues = [
+        Issue(1, "A", "- [ ] a\n- [ ] b\n- [ ] c", ["standard-risk"], "me"),
+        Issue(2, "B", "- [ ] a\n- [ ] b\n- [ ] c", ["standard-risk"], "me"),
+    ]
+    plan = plan_backlog(issues, _make_config(), store, now=now)
+    # Free models are bounded by RPD (80 of 100; 35 used + 15 per issue), not by tokens.
+    assert [i.provider for i in plan.windows[0].items] == ["openrouter", "openrouter"]
     store.close()

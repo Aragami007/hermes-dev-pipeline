@@ -391,9 +391,10 @@ class StateStore:
     ) -> int:
         ref = now if now is not None else time.time()
         cutoff = ref - window_hours * 3600
+        # :free calls cost no tokens; they are paced by daily_free_requests (W2), not this cap.
         row = self._conn.execute(
             "SELECT COALESCE(SUM(uncached_tokens), 0) FROM usage_ledger "
-            "WHERE provider = ? AND ts >= ?",
+            "WHERE provider = ? AND ts >= ? AND is_free = 0",
             (provider, cutoff),
         ).fetchone()
         used = int(row[0]) if row else 0

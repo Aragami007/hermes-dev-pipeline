@@ -118,8 +118,8 @@ class Router:
             return False
         if self.state.is_cooled_down(spec.provider, spec.model, now=now):
             return False
-        if spec.is_free and self._is_rpd_exhausted(spec.provider, now=now):
-            return False
+        if spec.is_free:
+            return not self._is_rpd_exhausted(spec.provider, now=now)
 
         limit = self.provider_effective_limit(spec.provider)
         if limit is not None:

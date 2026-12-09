@@ -172,13 +172,13 @@ def plan_backlog(
 
                 limit = limits.get(spec.provider)
                 cur = usage.get(spec.provider, 0)
-                if limit is not None and cur > 0 and cur + est > limit:
-                    continue
-                if limit is not None and cur >= limit:
-                    continue
-
-                # Assign to this window and provider
-                usage[spec.provider] = cur + est
+                # :free specs are bounded by RPD above, never by the paid token cap (W2).
+                if not spec.is_free:
+                    if limit is not None and cur > 0 and cur + est > limit:
+                        continue
+                    if limit is not None and cur >= limit:
+                        continue
+                    usage[spec.provider] = cur + est
                 if "agy" in limits:
                     usage["agy"] = usage.get("agy", 0) + review_reserve
                 if spec.is_free and spec.provider in daily_free_used:

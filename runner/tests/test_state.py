@@ -91,11 +91,24 @@ def test_usage_ledger_rolling_5h_window_and_daily_rpd_and_median(tmp_path: Path)
         ts=now - 600,
     )
 
-    assert store.window_uncached_tokens("openrouter", window_hours=5, now=now) == 500_000
+    # :free rows never count toward the token cap; they are paced by daily RPD (W2).
+    assert store.window_uncached_tokens("openrouter", window_hours=5, now=now) == 0
     assert store.daily_free_requests("openrouter", now=now) == 50
     assert store.median_uncached_tokens("acme/demo", "standard-risk") == 200_000
 
-    # Auto-calibrate on 429: 500_000 * 0.90 = 450_000
+    # A :free 429 is handled by per-model cooldowns, so free usage never calibrates the cap.
+    assert store.record_429_calibration("openrouter", window_hours=5, now=now) == 0
+    store.record_usage(
+        provider="openrouter",
+        model="paid/model",
+        repo="acme/demo",
+        issue_number=4,
+        risk_tier="high-risk",
+        uncached_tokens=500_000,
+        total_tokens=500_000,
+        ts=now - 600,
+    )
+    # Auto-calibrate on 429 from paid usage: 500_000 * 0.90 = 450_000
     calibrated = store.record_429_calibration("openrouter", window_hours=5, margin=0.10, now=now)
     assert calibrated == 450_000
     assert store.get_calibrated_cap("openrouter") == 450_000

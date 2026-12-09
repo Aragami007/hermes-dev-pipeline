@@ -184,3 +184,28 @@ def test_router_never_downgrades_heavy_and_escalates_free_to_paid(tmp_path: Path
         )
     assert router.select_model("heavy", 300_000, now=now) is None
     store.close()
+
+
+def test_free_model_tokens_do_not_fill_the_provider_token_cap(tmp_path: Path) -> None:
+    # Run 17 (#28): 35 cached :free calls logged 5.1M tokens, filled the OpenRouter 5h token
+    # cap, and pushed #26 onto Copilot Free (200 req/month). :free is paced by RPD only (W2).
+    store = StateStore(tmp_path / "state.db")
+    router = Router(_make_config(), store)
+    now = 1_700_000_000.0
+    store.record_usage(
+        provider="openrouter",
+        model="qwen/qwen3-coder:free",
+        repo="acme/demo",
+        issue_number=28,
+        risk_tier="high-risk",
+        uncached_tokens=5_148_081,
+        total_tokens=5_165_567,
+        requests=35,
+        is_free=True,
+        ts=now - 60,
+    )
+    decision = router.select_model("standard", 350_000, now=now)
+    assert decision is not None
+    assert (decision.provider, decision.is_free) == ("openrouter", True)
+    assert store.window_uncached_tokens("openrouter", now=now) == 0
+    store.close()
