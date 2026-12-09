@@ -938,4 +938,7 @@ def test_issue_budget_blocks_next_attempt_across_stages(tmp_path: Path, stop_at:
     assert gh.prs == []
     with pytest.raises(RuntimeError, match="Issue token budget exhausted"):
         executor.run_issue(issue)
+    # Parked once with an explanation, so the next poll does not skip it silently.
+    assert gh.swaps[-1] == (issue.number, ["needs-human"], ["ready-for-agent"])
+    assert "100 used across earlier runs" in gh.comments[-1][1]
     assert (manager.worktree_path(issue.number) / "feat.py").is_file()
