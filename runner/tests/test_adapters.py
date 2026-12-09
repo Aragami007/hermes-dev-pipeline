@@ -240,3 +240,44 @@ def test_scope_guard_stops_an_active_worker(
     )
     assert result.exit_code == 125
     assert result.error == "scope exceeded"
+
+
+def _tool_result(output: str, exit_code: int) -> str:
+    body = json.dumps({"output": output, "exit_code": exit_code, "error": None})
+    return json.dumps({"type": "tool_result", "name": "terminal", "output": body})
+
+
+def test_hermes_stops_a_worker_stuck_on_the_same_failing_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker_process, "_SCOPE_CHECK_INTERVAL", 0.02)
+    # Run 15: identical failures (only counts/timings differ) while the model kept patching.
+    lines = [
+        _tool_result(f"F..F\nFAILED tests/t.py::test_a - assert {n} == 200\n2 failed in 0.{n}s", 1)
+        for n in (1999, 1800, 1999)
+    ]
+    script = (
+        "import sys, time\n"
+        + "".join(f"print({line!r}, flush=True)\n" for line in lines)
+        + "time.sleep(5)\n"
+    )
+    started = time.monotonic()
+    result = HermesAdapter()._execute([sys.executable, "-c", script], _cfg(tmp_path))
+    assert time.monotonic() - started < 3
+    assert not result.ok and "stalled" in result.error
+
+
+def test_hermes_stall_guard_resets_when_the_failure_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker_process, "_SCOPE_CHECK_INTERVAL", 0.02)
+    lines = [
+        _tool_result("FAILED tests/t.py::test_a - boom", 1),
+        _tool_result("FAILED tests/t.py::test_a - boom", 1),
+        _tool_result("FAILED tests/t.py::test_b - other", 1),  # progress: new failure
+        _tool_result("1 passed", 0),
+        _tool_result("FAILED tests/t.py::test_b - other", 1),
+    ]
+    script = "".join(f"print({line!r})\n" for line in lines)
+    result = HermesAdapter()._execute([sys.executable, "-c", script], _cfg(tmp_path))
+    assert "stalled" not in result.error

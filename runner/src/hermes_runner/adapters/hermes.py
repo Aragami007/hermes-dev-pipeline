@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tempfile
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,26 @@ from hermes_runner.adapters.base import (
     which_binary,
 )
 from hermes_runner.adapters.process import run_worker
+
+# Same failing command output this many times in a row = the model is patching in circles.
+# Run 15 repeated one failure 9x over 27 turns (~550k tokens) before hitting max_turns.
+STALL_REPEATS = 3
+_FAILED_LINE_RE = re.compile(r"(?m)^(?:FAILED|ERROR) \S+")
+_VOLATILE_RE = re.compile(r"0x[0-9a-f]+|\d+")
+
+
+def failure_signature(tool_output: str) -> str | None:
+    """Stable signature of a failing terminal result (None if it succeeded or is unparseable)."""
+    try:
+        payload = json.loads(tool_output)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or payload.get("exit_code") in (0, None):
+        return None
+    text = str(payload.get("output") or "")
+    failed = sorted(set(_FAILED_LINE_RE.findall(text)))
+    basis = "\n".join(failed) if failed else text[-400:]
+    return _VOLATILE_RE.sub("#", basis)
 
 
 class HermesAdapter:
@@ -63,9 +85,13 @@ class HermesAdapter:
         result_error = ""
         reported_exit: int | None = None
         stream_tokens: dict[str, Any] = {}
+        last_failure: str | None = None
+        repeats = 0
+        stall = ""
 
         def on_stdout(raw_line: str) -> None:
             nonlocal session_id, stream_tokens, result_error, reported_exit
+            nonlocal last_failure, repeats, stall
             line = raw_line.strip()
             if not line:
                 return
@@ -80,6 +106,16 @@ class HermesAdapter:
             if isinstance(event.get("tokens"), dict):
                 stream_tokens = event["tokens"]
             kind = event.get("type")
+            if kind == "tool_result" and event.get("name") == "terminal":
+                sig = failure_signature(str(event.get("output") or ""))
+                if sig is None:
+                    last_failure, repeats = None, 0
+                elif sig == last_failure:
+                    repeats += 1
+                    if repeats >= STALL_REPEATS and not stall:
+                        stall = f"Worker stalled: same failing output {repeats}x in a row"
+                else:
+                    last_failure, repeats = sig, 1
             if kind in ("tool_use", "turn", "progress") and cfg.on_event:
                 turn = event.get("turn")
                 tool = event.get("detail") or event.get("name") or event.get("tool") or kind
@@ -93,8 +129,15 @@ class HermesAdapter:
             if isinstance(text, str) and kind in ("result", "assistant", "message", "final"):
                 output_chunks.append(text)
 
+        scope_error = cfg.scope_error
+
+        def stop_reason() -> str | None:
+            return stall or (scope_error() if scope_error else None)
+
         try:
-            completed, stopped = run_worker(cmd, cfg, on_stdout=on_stdout, popen=self._popen)
+            completed, stopped = run_worker(
+                cmd, replace(cfg, scope_error=stop_reason), on_stdout=on_stdout, popen=self._popen
+            )
         except OSError as exc:
             return RunResult(ok=False, exit_code=127, error=str(exc))
 
