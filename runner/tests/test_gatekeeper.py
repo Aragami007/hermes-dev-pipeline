@@ -191,3 +191,21 @@ def test_gatekeeper_recovers_dead_pid_and_caches_main_health(tmp_path: Path) -> 
     assert gk.check_main_health("sha-1") == (True, "all green")
     assert gate_calls == 1
     store.close()
+
+
+def test_approved_plan_goes_stale_when_expired_or_missing_a_ready_issue(tmp_path: Path) -> None:
+    store = StateStore(tmp_path / "state.db")
+    gk = Gatekeeper(RepoConfig(repo="acme/demo"), store, None, tmp_path)  # type: ignore[arg-type]
+    plan = {"windows": [{"window_index": 1, "items": [{"issue_number": 1}]}]}
+    issue1 = Issue(1, "a", "", ["ready-for-agent"], "me")
+    issue2 = Issue(2, "b", "", ["ready-for-agent"], "me")
+
+    assert gk.plan_is_stale([issue1]) is False  # no plan: nothing to invalidate
+    store.save_plan("acme/demo", plan, status="approved")
+    assert gk.plan_is_stale([issue1]) is False
+    # A new ready issue was never shown to the human: re-propose.
+    assert gk.plan_is_stale([issue1, issue2]) is True
+    # Approvals cover the 5h windows they forecast, not forever (run 8 Dec: codex plan).
+    later = store.get_plan("acme/demo")["updated_at"] + 5 * 3600 + 1
+    assert gk.plan_is_stale([issue1], now=later) is True
+    store.close()

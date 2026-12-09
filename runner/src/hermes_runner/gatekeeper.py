@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -119,6 +120,18 @@ class Gatekeeper:
             return True
         plan = self.state.get_plan(self.config.repo)
         return bool(plan and plan["status"] == "approved")
+
+    def plan_is_stale(self, issues: list[Issue], *, now: float | None = None) -> bool:
+        """An approval covers only the issues and 5h windows the human actually saw (B4)."""
+        plan = self.state.get_plan(self.config.repo)
+        if not plan or plan["status"] != "approved":
+            return False
+        windows = plan["plan"].get("windows") or []
+        covered = {item.get("issue_number") for w in windows for item in w.get("items", [])}
+        if any(i.number not in covered for i in issues):
+            return True
+        lifetime = self.config.quota.window_hours * 3600 * max(1, len(windows))
+        return (now if now is not None else time.time()) - plan["updated_at"] > lifetime
 
     def select_dispatchable(
         self,

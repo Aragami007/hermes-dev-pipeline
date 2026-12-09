@@ -215,9 +215,11 @@ def _poll_single_repo(entry: RegisteredRepo, global_max_workers: int, state: Sta
 
     # 4. Plan approval gate (B4): propose plan once if whatsapp-plan is pending
     approval_mode = entry.approval_mode or cfg.quota.approval_mode
-    if approval_mode == "whatsapp-plan" and not gk.is_plan_approved(approval_mode):
+    candidates = [i for i in issues if not is_spec_or_epic(i)]
+    stale = approval_mode == "whatsapp-plan" and gk.plan_is_stale(candidates)
+    if approval_mode == "whatsapp-plan" and (stale or not gk.is_plan_approved(approval_mode)):
         existing_plan = state.get_plan(cfg.repo)
-        if existing_plan is None:
+        if existing_plan is None or stale:
             plan = plan_backlog(
                 [i for i in issues if not is_spec_or_epic(i)],
                 cfg,

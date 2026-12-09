@@ -3,6 +3,10 @@ Description=Run Hermes Auto-Issue Runner every 2 minutes
 
 [Timer]
 OnBootSec=1m
+# User managers start at login, long after boot, so OnBootSec has already passed and
+# OnUnitActiveSec never arms: the timer sits "elapsed" forever. OnActiveSec counts from
+# the timer's own activation (login, restart, re-enable) and starts the 2-minute cycle.
+OnActiveSec=1m
 OnUnitActiveSec=2m
 RandomizedDelaySec=10s
 Persistent=true

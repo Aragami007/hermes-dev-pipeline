@@ -217,6 +217,8 @@ def test_phase5_packaging_files_are_valid() -> None:
 
     assert "hermes-runner poll" in service
     assert "OnUnitActiveSec=2m" in timer
+    # Without a login-relative trigger, a reboot leaves the user timer "elapsed" forever.
+    assert "OnActiveSec=" in timer
 
     plist_data = plistlib.loads(plist_bytes)
     assert plist_data["Label"] == "com.hermes.runner"
