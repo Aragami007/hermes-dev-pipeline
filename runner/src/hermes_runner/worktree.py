@@ -87,6 +87,29 @@ class WorktreeManager:
         self._git(["worktree", "add", "-B", branch, str(wt), base])
         return wt
 
+    @staticmethod
+    def resume_ref(issue_number: int) -> str:
+        return f"refs/tags/hermes/resume/issue-{issue_number}"
+
+    def apply_resume_point(self, issue_number: int, wt_path: Path) -> str | None:
+        """Re-apply a saved earlier run's changes onto the fresh worktree (0 tokens).
+
+        Cherry-picks only the saved commit's diff, so anything merged to main since is kept.
+        Returns the short sha applied, or None when there is no resume point or it conflicts
+        (the worktree is then left clean and the run starts fresh).
+        """
+        ref = self.resume_ref(issue_number)
+        if self._git(["rev-parse", "--verify", "--quiet", ref], check=False).returncode != 0:
+            return None
+        picked = self._git(["cherry-pick", "--no-commit", ref], cwd=wt_path, check=False)
+        if picked.returncode != 0:
+            self._git(["cherry-pick", "--abort"], cwd=wt_path, check=False)
+            self._git(["reset", "--hard", "-q", "HEAD"], cwd=wt_path, check=False)
+            self._git(["clean", "-fdq"], cwd=wt_path, check=False)
+            return None
+        # Left staged on purpose: `git diff <base>` (handoff, diff guard) then shows new files too.
+        return self._git(["rev-parse", "--short", ref], check=False).stdout.strip() or ref
+
     def validate_pre_push(self, wt_path: Path, branch: str) -> list[str]:
         """Assert branch matches `^issue-\\d+$` and no secret files exist in worktree (X4)."""
         violations: list[str] = []

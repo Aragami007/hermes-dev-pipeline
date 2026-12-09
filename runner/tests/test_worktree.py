@@ -97,3 +97,46 @@ def test_sync_state_md_is_idempotent_and_preserves_existing_sections(tmp_path: P
     assert "PR #11" in second
     assert second.count("## Recent Merged PRs") == 1
     assert "## Last Merged" not in second
+
+
+def _save_resume_point(work: Path, mgr: WorktreeManager, issue: int, files: dict[str, str]) -> None:
+    wt = mgr.create_or_reset(issue)
+    for name, text in files.items():
+        (wt / name).write_text(text, encoding="utf-8")
+    _git(wt, "add", "-A")
+    _git(wt, "-c", "user.email=t@e.com", "-c", "user.name=T", "commit", "-m", "wip")
+    _git(work, "tag", f"hermes/resume/issue-{issue}", f"issue-{issue}")
+
+
+def test_resume_point_applies_only_the_saved_changes_onto_newer_main(tmp_path: Path) -> None:
+    work, _ = _setup_repo(tmp_path)
+    mgr = WorktreeManager(work, default_branch="main")
+    _save_resume_point(work, mgr, 28, {"feat.py": "x = 1\n"})
+    # main moves on after the save; restoring must not revert it
+    (work / "README.md").write_text("# Demo v2\n", encoding="utf-8")
+    _git(work, "commit", "-am", "main moved")
+    _git(work, "push", "origin", "main")
+
+    wt = mgr.create_or_reset(28)
+    restored = mgr.apply_resume_point(28, wt)
+    assert restored is not None
+    assert (wt / "feat.py").read_text(encoding="utf-8") == "x = 1\n"
+    assert (wt / "README.md").read_text(encoding="utf-8") == "# Demo v2\n"
+    assert "feat.py" in _git(wt, "diff", "--name-only", "origin/main")  # new files visible
+    assert _git(wt, "rev-parse", "HEAD") == _git(work, "rev-parse", "origin/main")  # not committed
+
+
+def test_resume_point_absent_or_conflicting_leaves_a_clean_worktree(tmp_path: Path) -> None:
+    work, _ = _setup_repo(tmp_path)
+    mgr = WorktreeManager(work, default_branch="main")
+    wt = mgr.create_or_reset(5)
+    assert mgr.apply_resume_point(5, wt) is None
+
+    _save_resume_point(work, mgr, 6, {"README.md": "# saved\n"})
+    (work / "README.md").write_text("# conflicting main\n", encoding="utf-8")
+    _git(work, "commit", "-am", "conflict")
+    _git(work, "push", "origin", "main")
+    wt = mgr.create_or_reset(6)
+    assert mgr.apply_resume_point(6, wt) is None
+    assert _git(wt, "status", "--porcelain") == ""
+    assert (wt / "README.md").read_text(encoding="utf-8") == "# conflicting main\n"

@@ -635,7 +635,27 @@ class IssueExecutor:
         # Stage 2: Worktree
         self._sync_progress(run_id, issue, "worktree", "active", f"creating {branch}")
         worktree = self.worktrees.create_or_reset(issue.number)
-        self._sync_progress(run_id, issue, "worktree", "done", str(worktree))
+        # A saved earlier run (tag hermes/resume/issue-N) is continued, never redone from scratch.
+        resumed = self.worktrees.apply_resume_point(issue.number, worktree)
+        resume_handoff = (
+            build_handoff(
+                reason=(
+                    f"Continuing an earlier run's work (resume point {resumed}). Its edits are "
+                    "already applied below: build on them, do not restart from scratch."
+                ),
+                worktree_path=worktree,
+                base_ref=self.worktrees.base_ref(),
+            )
+            if resumed
+            else ""
+        )
+        self._sync_progress(
+            run_id,
+            issue,
+            "worktree",
+            "done",
+            f"{worktree} (resumed from {resumed})" if resumed else str(worktree),
+        )
 
         # Stage 3: Implement
         with tempfile.TemporaryDirectory(prefix=f"hermes-issue-{issue.number}-") as td:
@@ -644,6 +664,7 @@ class IssueExecutor:
                 worktree,
                 issue,
                 temp_dir / "query.md",
+                handoff_block=resume_handoff,
                 scope_limits=self._scope_limits(decision),
                 gates=self.config.gates,
             )

@@ -538,3 +538,59 @@ def test_executor_still_escalates_out_of_turns_with_no_changes(tmp_path: Path) -
     assert "Turn budget exhausted" in run["error"]
     assert resume_turns == []
     store.close()
+
+
+def test_executor_continues_from_a_saved_resume_point(tmp_path: Path) -> None:
+    repo = _setup_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "saved")
+    (repo / "feat.py").write_text("def ok(): return 1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "earlier run")
+    _git(repo, "tag", "hermes/resume/issue-40")
+    _git(repo, "checkout", "-q", "main")
+    store = StateStore(tmp_path / "state.db")
+    cfg = _make_config()
+    seen: dict[str, Any] = {}
+
+    class ContinueAdapter:
+        name = "fake"
+
+        def run_once(self, acfg: AdapterRunConfig) -> RunResult:
+            seen["file_present"] = (acfg.worktree / "feat.py").exists()
+            seen["query"] = acfg.query_file.read_text(encoding="utf-8")
+            return RunResult(
+                ok=True,
+                exit_code=0,
+                session_id="s",
+                output="---PR_SUMMARY---\nSummary: continued\n---PR_SUMMARY---",
+            )
+
+        def resume(self, session_id: str, prompt: str, acfg: AdapterRunConfig) -> RunResult:
+            return RunResult(ok=True, exit_code=0, session_id=session_id)
+
+        def parse_usage(self, usage_file: Path) -> tuple[int, int, int]:
+            return 0, 0, 1
+
+        def check_installed(self) -> tuple[bool, str]:
+            return True, "ok"
+
+    class PassReviewer:
+        def review(self, *args: Any, **kwargs: Any) -> ReviewResult:
+            return ReviewResult(verdict="PASS", engine_used="agy")
+
+    ex = IssueExecutor(
+        config=cfg,
+        state=store,
+        gh=FakeGH(),  # type: ignore[arg-type]
+        worktrees=WorktreeManager(repo, default_branch="main"),
+        adapter=ContinueAdapter(),
+        reviewer=PassReviewer(),  # type: ignore[arg-type]
+        notifier=Notifier(cfg.notifications),
+        gate_runner=lambda *a, **k: GateResult(passed=True, details={"test": (0, "ok")}),
+    )
+    issue = Issue(40, "Feature", "- [ ] a\n- [ ] b\n- [ ] c", ["standard-risk"], "me")
+    run = store.get_run(ex.run_issue(issue))
+    assert run is not None and run["status"] == "pr_opened"
+    assert seen["file_present"] is True
+    assert "---HANDOFF---" in seen["query"] and "feat.py" in seen["query"]
+    store.close()
