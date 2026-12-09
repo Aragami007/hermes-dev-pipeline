@@ -338,3 +338,38 @@ def test_hermes_resume_result_is_flagged_session_cumulative(tmp_path: Path) -> N
     adapter = HermesAdapter(popen_factory=FakePopen)
     assert adapter.resume("sess-1", "fix it", cfg).cumulative_usage is True
     assert adapter.run_once(cfg).cumulative_usage is False
+
+
+def test_hermes_resume_enforces_the_repair_turn_cap_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Run 22: Hermes freezes --max-turns at launch (25) and refuses another value on --resume,
+    # so a 10-turn review repair ran 19 calls until the 900s deadline killed it.
+    monkeypatch.setattr(worker_process, "_SCOPE_CHECK_INTERVAL", 0.02)
+    lines = [
+        json.dumps({"type": "tool_use", "turn": n, "tool": "terminal", "detail": "pytest"})
+        for n in range(26, 40)
+    ]
+    script = (
+        "import time\n"
+        + "".join(f"print({line!r}, flush=True)\n" for line in lines)
+        + "time.sleep(5)\n"
+    )
+    cfg = replace(_cfg(tmp_path), max_turns=10)
+    started = time.monotonic()
+    result = HermesAdapter()._execute([sys.executable, "-c", script], cfg, turn_cap=10)
+    assert time.monotonic() - started < 3
+    assert not result.ok and result.turns_exhausted
+    assert result.error.startswith("Turn budget exhausted (10/10)")
+
+    seen: dict[str, Any] = {}
+
+    def fake_execute(self: HermesAdapter, cmd: list[str], cfg: Any, **kw: Any) -> Any:
+        seen.update(kw, cmd=cmd)
+        from hermes_runner.adapters.base import RunResult
+
+        return RunResult(ok=True, exit_code=0)
+
+    monkeypatch.setattr(HermesAdapter, "_execute", fake_execute)
+    HermesAdapter().resume("sess-1", "fix", cfg)
+    assert seen["turn_cap"] == 10 and "--max-turns" not in seen["cmd"]

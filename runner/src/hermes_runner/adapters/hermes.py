@@ -79,7 +79,12 @@ class HermesAdapter:
         return cmd
 
     def _execute(
-        self, cmd: list[str], cfg: AdapterRunConfig, *, session_id: str | None = None
+        self,
+        cmd: list[str],
+        cfg: AdapterRunConfig,
+        *,
+        session_id: str | None = None,
+        turn_cap: int | None = None,
     ) -> RunResult:
         output_chunks: list[str] = []
         result_error = ""
@@ -88,6 +93,7 @@ class HermesAdapter:
         last_failure: str | None = None
         repeats = 0
         stall = ""
+        turns: set[Any] = set()
 
         def on_stdout(raw_line: str) -> None:
             nonlocal session_id, stream_tokens, result_error, reported_exit
@@ -116,6 +122,8 @@ class HermesAdapter:
                         stall = f"Worker stalled: same failing output {repeats}x in a row"
                 else:
                     last_failure, repeats = sig, 1
+            if kind in ("tool_use", "turn", "progress") and event.get("turn") is not None:
+                turns.add(event["turn"])
             if kind in ("tool_use", "turn", "progress") and cfg.on_event:
                 turn = event.get("turn")
                 tool = event.get("detail") or event.get("name") or event.get("tool") or kind
@@ -131,7 +139,12 @@ class HermesAdapter:
 
         scope_error = cfg.scope_error
 
+        def capped() -> bool:
+            return bool(turn_cap) and len(turns) > (turn_cap or 0)
+
         def stop_reason() -> str | None:
+            if capped():
+                return f"Turn budget exhausted ({turn_cap}/{turn_cap})"
             return stall or (scope_error() if scope_error else None)
 
         try:
@@ -174,7 +187,7 @@ class HermesAdapter:
             requests=reqs,
             rate_limited=rate_limited,
             timed_out=bool(stopped and rc == 124),
-            turns_exhausted=bool(exhausted),
+            turns_exhausted=bool(exhausted) or capped(),
             error=error if rc else "",
             provider=str(report.get("provider") or ""),
             model=str(report.get("model") or ""),
@@ -199,8 +212,10 @@ class HermesAdapter:
             # Omit creation route flags on resume so gateway_chat reuses the frozen route.
             cmd = self._build_base_cmd(cfg, include_route=False)
             cmd.extend(["--resume", session_id, "--query-file", str(prompt_path)])
-            # Hermes reports the resumed session's running totals, not this call's.
-            return replace(self._execute(cmd, cfg, session_id=session_id), cumulative_usage=True)
+            # Hermes freezes --max-turns at launch and refuses another value on resume, so the
+            # repair's own cap is enforced here. Its usage report is the session's running total.
+            res = self._execute(cmd, cfg, session_id=session_id, turn_cap=cfg.max_turns)
+            return replace(res, cumulative_usage=True)
         finally:
             prompt_path.unlink(missing_ok=True)
 
