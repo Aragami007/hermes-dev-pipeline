@@ -396,14 +396,15 @@ def _push_worktree_for_repo(
     if existing:
         pr_url = str(existing[0].get("url") or "")
         return True, f"🚀 Pushed `issue-{issue_num}` (existing PR: {pr_url})"
-    pr_url = gh.create_draft_pr(
-        branch=f"issue-{issue_num}",
+    pr_url = gh.create_pr(
+        head=f"issue-{issue_num}",
         base=cfg.default_branch,
         title=f"feat: {title} (#{issue_num})",
         body=f"Automated worktree push for issue #{issue_num}.\n\nCloses #{issue_num}\n",
+        draft=cfg.merge_policy == "human-draft",
     )
     gh.swap_labels(issue_num, add=[], remove=["in-progress", "needs-human", "ready-for-agent"])
-    return True, f"🚀 Pushed `issue-{issue_num}` & opened Draft PR: {pr_url}"
+    return True, f"🚀 Pushed `issue-{issue_num}` & opened PR: {pr_url}"
 
 
 def _cmd_push(args: argparse.Namespace) -> int:

@@ -38,7 +38,7 @@ Long-lived multi-agent coordinator sessions (e.g., `/orchestrate`) accumulate 30
 11. **Maximum Deterministic Python & Template Offload (`Z1–Z5`, `W1–W4`):**
     Move all mechanical work out of LLM context into Python scripts + static templates: `scaffold.py` renders repo files/labels/registration (LLM supplies only `purpose`/`module_map`/`gates`), `templates.py` formats every WhatsApp & GitHub message, `commands.py` parses inbound WhatsApp commands pre-LLM, `gates.py` runs `ruff format`/`--fix` at 0 tokens before any `--resume`, `handoff.py` emits ~300-token git-worktree handoff blocks on model switch, and `state_sync.py` updates `STATE.md` on merge. LLMs are reserved strictly for spec thinking, code/tests, and semantic review.
 12. **Configurable `merge_policy` Seam:**
-   Default to Draft PR + human merge (`merge_policy: human-draft`), keeping the post-PR step configurable so a future `auto-align` / `auto-merge` automation can plug in without changing the runner's core pipeline.
+   Default to Draft PR + human merge (`merge_policy: human-draft`; amended 2026-12-09: default is now `human-review`, which opens the PR ready for review and still leaves the merge to a human), keeping the post-PR step configurable so a future `auto-align` / `auto-merge` automation can plug in without changing the runner's core pipeline.
 
 ## Consequences
 

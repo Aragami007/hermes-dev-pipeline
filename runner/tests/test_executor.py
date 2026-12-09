@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -114,8 +115,8 @@ class FakeGH:
         self.progress_updates += 1
         return comment_id or 200
 
-    def create_draft_pr(self, *, head: str, base: str, title: str, body: str) -> str:
-        self.prs.append({"head": head, "base": base, "title": title, "body": body})
+    def create_pr(self, *, head: str, base: str, title: str, body: str, draft: bool) -> str:
+        self.prs.append({"head": head, "base": base, "title": title, "body": body, "draft": draft})
         return "https://github.com/acme/demo/pull/42"
 
 
@@ -266,6 +267,8 @@ def test_executor_linear_pipeline_with_review_fix_never_rereviews(tmp_path: Path
     assert "docstring" not in resume_calls[0][2]
     assert len(gh.prs) == 1
     assert "Closes #10" in gh.prs[0]["body"]
+    # Default merge_policy `human-review`: ready for review; the human still merges.
+    assert gh.prs[0]["draft"] is False
     store.close()
 
 
@@ -273,7 +276,7 @@ def test_executor_pauses_on_decision_needed_and_resumes_cleanly(tmp_path: Path) 
     repo = _setup_repo(tmp_path)
     store = StateStore(tmp_path / "state.db")
     gh = FakeGH()
-    cfg = _make_config()
+    cfg = dataclasses.replace(_make_config(), merge_policy="human-draft")
     wt_mgr = WorktreeManager(repo, default_branch="main")
 
     class DecisionAdapter:
@@ -337,6 +340,7 @@ def test_executor_pauses_on_decision_needed_and_resumes_cleanly(tmp_path: Path) 
     assert run2 is not None
     assert run2["status"] == "pr_opened"
     assert len(gh.prs) == 1
+    assert gh.prs[0]["draft"] is True
     store.close()
 
 

@@ -227,7 +227,7 @@ class GitHubClient:
             cmd.extend(["--remove-label", lbl])
         self._run(cmd, check=False)
 
-    def create_draft_pr(self, *, head: str, base: str, title: str, body: str) -> str:
+    def create_pr(self, *, head: str, base: str, title: str, body: str, draft: bool) -> str:
         safe_body = scrub_secrets(body)
         res = self._run(
             [
@@ -235,7 +235,7 @@ class GitHubClient:
                 "create",
                 "--repo",
                 self.repo,
-                "--draft",
+                *(["--draft"] if draft else []),
                 "--head",
                 head,
                 "--base",

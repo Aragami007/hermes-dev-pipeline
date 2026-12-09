@@ -178,7 +178,7 @@ Location: `runner/` (Python 3.12+, `uv`, CLI entry point `hermes-runner`).
 
 ### Configuration
 - **Global registry:** `~/.config/hermes-runner/repos.yaml` — lists watched local repo paths + global `max_workers` cap (default `2`).
-- **Per-repo config:** `<repo>/.hermes/repo.yaml` — overrides `max_workers` (1–2), `gates` (`test`, `lint`, `format_check`), `models` (implement / review / fallback), and `merge_policy` (`human-draft` default; future hook for `auto-align` / `auto-merge`).
+- **Per-repo config:** `<repo>/.hermes/repo.yaml` — overrides `max_workers` (1–2), `gates` (`test`, `lint`, `format_check`), `models` (implement / review / fallback), and `merge_policy` (`human-review` default: PR opens ready for review; `human-draft` opens a draft; a human merges either way; future hook for `auto-align` / `auto-merge`).
 
 ### Execution Pipeline (Per Poll Tick, 0 Tokens While Idle)
 1. **Poll (`systemd --user` timer every 2m):** runs `gh issue list --label ready-for-agent --state open --json ...` across registered repos.
@@ -202,7 +202,7 @@ Location: `runner/` (Python 3.12+, `uv`, CLI entry point `hermes-runner`).
      - `high-risk`: 2 parallel `agy -p` calls (Standards+Spec + Ponytail blast-radius/security).
    - On blocking findings: max **1** repair pass via `hermes -p issue-runner chat --resume <session_id> --max-turns 10`, then re-run local gates.
 7. **Publish or Escalate (0 tokens):**
-   - **Success:** Python commits any clean worktree changes if needed, pushes `issue-<N>`, opens **Draft PR** (`Closes #N`, Matt Pocock `Summary / Evidence / Merge Danger` body + gate results + run metadata), removes `in-progress`, posts summary comment, and honors `merge_policy` (`human-draft` default).
+   - **Success:** Python commits any clean worktree changes if needed, pushes `issue-<N>`, opens a PR, ready for review unless `merge_policy: human-draft` (`Closes #N`, Matt Pocock `Summary / Evidence / Merge Danger` body + gate results + run metadata), removes `in-progress`, posts summary comment, and honors `merge_policy` (`human-review` default).
    - **Failure / timeout / exhausted retries:** removes `in-progress`, adds `needs-human`, posts concise failure summary comment, and preserves the worktree for inspection.
 
 ### CLI Subcommands

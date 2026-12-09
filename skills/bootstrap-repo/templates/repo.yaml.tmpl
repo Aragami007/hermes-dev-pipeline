@@ -1,7 +1,7 @@
 repo: {{repo_slug}}
 default_branch: {{default_branch}}
 max_workers: 1
-merge_policy: human-draft  # human-draft (default) | future: auto-align
+merge_policy: human-review  # human-review (default: PR ready for review) | human-draft | future: auto-align
 
 security:
   require_trusted_author: true  # only process issues authored/labeled by repo owner or allowed_authors

@@ -164,7 +164,8 @@ class RepoConfig:
     repo: str
     default_branch: str = "main"
     max_workers: int = 1
-    merge_policy: str = "human-draft"
+    # human-review: PR opens ready for review; human-draft: opens as a draft. A human merges.
+    merge_policy: str = "human-review"
     security: SecurityConfig = field(default_factory=SecurityConfig)
     notifications: NotificationsConfig = field(default_factory=NotificationsConfig)
     quota: QuotaConfig = field(default_factory=QuotaConfig)
@@ -407,7 +408,7 @@ def _parse_repo_config(data: dict[str, Any]) -> RepoConfig:
         repo=str(data.get("repo", "")),
         default_branch=str(data.get("default_branch", "main")),
         max_workers=int(data.get("max_workers", 1)),
-        merge_policy=str(data.get("merge_policy", "human-draft")),
+        merge_policy=str(data.get("merge_policy", "human-review")),
         security=security,
         notifications=notifications,
         quota=quota,

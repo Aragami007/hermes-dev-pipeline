@@ -610,11 +610,12 @@ class IssueExecutor:
             rev_res.verdict,
             f"{decision.provider}/{decision.model}",
         )
-        pr_url = self.gh.create_draft_pr(
+        pr_url = self.gh.create_pr(
             head=branch,
             base=self.config.default_branch,
             title=f"#{issue.number}: {issue.title}",
             body=pr_body,
+            draft=self.config.merge_policy == "human-draft",
         )
         self.state.update_run(run_id, pr_url=pr_url, status="pr_opened")
         self.gh.swap_labels(issue.number, remove=["in-progress", "awaiting-human"])
