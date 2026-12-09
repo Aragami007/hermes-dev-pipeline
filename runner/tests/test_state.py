@@ -216,3 +216,14 @@ def test_main_health_cache_plans_and_cooldowns(tmp_path: Path) -> None:
     assert store.is_cooled_down("openrouter", "qwen/qwen3-coder:free", now=now + 60) is True
     assert store.is_cooled_down("openrouter", "qwen/qwen3-coder:free", now=now + 400) is False
     store.close()
+
+
+def test_stall_alert_is_sent_once_until_its_issue_is_claimed(tmp_path: Path) -> None:
+    store = StateStore(tmp_path / "state.db")
+    assert store.claim_stall_alert("acme/demo", "issue-7:provider")
+    assert not store.claim_stall_alert("acme/demo", "issue-7:provider")
+    assert store.claim_stall_alert("acme/demo", "main:abc123")
+    store.clear_stall_alerts("acme/demo", 7)
+    assert store.claim_stall_alert("acme/demo", "issue-7:provider")
+    assert not store.claim_stall_alert("acme/demo", "main:abc123")
+    store.close()
