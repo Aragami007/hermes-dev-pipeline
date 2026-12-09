@@ -124,7 +124,8 @@ def test_gatekeeper_filters_spec_untrusted_blocked_duplicate_and_caps(tmp_path: 
             return "https://example/pr/4" if head_branch == "issue-4" else None
 
         def get_issue_state(self, number: int) -> str:
-            return "OPEN" if number == 99 else "CLOSED"
+            # #88 is a merged PR: `gh issue view` reports MERGED, which is done too.
+            return {99: "OPEN", 88: "MERGED"}.get(number, "CLOSED")
 
         def swap_labels(self, *args: Any, **kwargs: Any) -> None:
             pass

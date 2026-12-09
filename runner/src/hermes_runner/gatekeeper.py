@@ -194,7 +194,8 @@ class Gatekeeper:
                 continue
 
             blockers = parse_blocked_by(issue.body)
-            if any(self.gh.get_issue_state(b) != "CLOSED" for b in blockers):
+            # A blocker may be a PR: `gh issue view` reports a merged one as MERGED.
+            if any(self.gh.get_issue_state(b) not in ("CLOSED", "MERGED") for b in blockers):
                 skipped[issue.number] = "blocked_by_open_issue"
                 continue
 
