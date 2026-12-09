@@ -606,6 +606,24 @@ def test_executor_requeues_when_the_gateway_is_draining(tmp_path: Path) -> None:
     store.close()
 
 
+def test_held_issue_alerts_once_and_stays_queued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ex, store, _ = _turn_budget_executor(tmp_path, writes_code=False)
+    issue = Issue(33, "Feature", "- [ ] a", ["ready-for-agent", "standard-risk"], "me")
+    monkeypatch.setattr("hermes_runner.executor.active_worktree_session", lambda *_: "sess-9")
+    for _ in range(3):
+        with pytest.raises(RuntimeError, match="sess-9 is still active"):
+            ex.run_issue(issue)
+    assert len(ex.gh.comments) == 1 and "stays queued" in ex.gh.comments[0][1]
+    assert ex.gh.swaps == []
+    # Claiming the issue re-arms its alert for a later stall.
+    monkeypatch.setattr("hermes_runner.executor.active_worktree_session", lambda *_: None)
+    ex.run_issue(issue)
+    assert store.claim_stall_alert(ex.config.repo, "issue-33:session")
+    store.close()
+
+
 def test_fresh_gate_repair_uses_the_ticket_and_failure_on_the_same_worktree(
     tmp_path: Path,
 ) -> None:

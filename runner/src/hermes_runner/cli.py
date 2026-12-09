@@ -230,9 +230,17 @@ def _poll_single_repo(entry: RegisteredRepo, global_max_workers: int, state: Sta
         return
 
     wt_mgr.fetch_origin()
-    main_healthy, main_msg = gk.check_main_health(wt_mgr.origin_head_sha())
+    head_sha = wt_mgr.origin_head_sha()
+    main_healthy, main_msg = gk.check_main_health(head_sha)
     if not main_healthy:
         print(f"[main-red] {cfg.repo}: skipping dispatch ({main_msg})", file=sys.stderr)
+        # Once per failing commit: a new push re-arms it.
+        if state.claim_stall_alert(cfg.repo, f"main:{head_sha}"):
+            notifier.send(
+                "needs_human",
+                f"🚨 **{cfg.repo}** · main is red at `{head_sha[:7]}`; nothing is dispatched "
+                f"until it passes.\n> `{main_msg[-300:]}`",
+            )
         return
 
     eligible, _skipped = gk.select_dispatchable(

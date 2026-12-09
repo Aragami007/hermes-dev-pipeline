@@ -144,6 +144,13 @@ CREATE TABLE IF NOT EXISTS calibrated_caps (
     calibrated_uncached_cap INTEGER NOT NULL,
     updated_at REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS stall_alerts (
+    repo TEXT NOT NULL,
+    key TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (repo, key)
+);
 """
 
 
@@ -602,6 +609,23 @@ class StateStore:
         self._conn.execute(
             "UPDATE plans SET overrides_json = ?, updated_at = ? WHERE repo = ?",
             (json.dumps({str(k): v for k, v in overrides.items()}), time.time(), repo),
+        )
+        self._conn.commit()
+
+    def claim_stall_alert(self, repo: str, key: str) -> bool:
+        """Record a stall alert; False when this one was already sent."""
+        cur = self._conn.execute(
+            "INSERT OR IGNORE INTO stall_alerts (repo, key, created_at) VALUES (?, ?, ?)",
+            (repo, key, time.time()),
+        )
+        self._conn.commit()
+        return cur.rowcount == 1
+
+    def clear_stall_alerts(self, repo: str, issue_number: int) -> None:
+        """Re-arm an issue's stall alerts once it is claimed."""
+        self._conn.execute(
+            "DELETE FROM stall_alerts WHERE repo = ? AND key LIKE ?",
+            (repo, f"issue-{issue_number}:%"),
         )
         self._conn.commit()
 

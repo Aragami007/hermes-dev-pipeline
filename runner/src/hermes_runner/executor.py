@@ -407,6 +407,22 @@ class IssueExecutor:
             format_needs_human(self.config.repo, issue.number, issue.title, detail),
         )
 
+    def _alert_stall(self, issue: Issue, kind: str, reason: str) -> None:
+        """Tell a human once that a queued issue is waiting; it stays queued and retries."""
+        if not self.state.claim_stall_alert(self.config.repo, f"issue-{issue.number}:{kind}"):
+            return
+        self.gh.post_comment(
+            issue.number,
+            f"hermes-runner is holding this issue: {reason}.\n"
+            "It stays queued and retries every poll. See `docs/NEEDS_HUMAN.md`.",
+        )
+        self.notifier.send(
+            "needs_human",
+            format_needs_human(
+                self.config.repo, issue.number, issue.title, f"Waiting (stays queued): {reason}"
+            ),
+        )
+
     def _make_adapter_cfg(
         self,
         worktree: Path,
@@ -885,12 +901,17 @@ class IssueExecutor:
             raise RuntimeError(reason)
         worktree = self.worktrees.worktree_path(issue.number)
         if session := active_worktree_session(self.config.worker.profile, worktree):
-            raise RuntimeError(f"Hermes session {session} is still active in {worktree}")
+            reason = f"Hermes session {session} is still active in {worktree}"
+            self._alert_stall(issue, "session", reason)
+            raise RuntimeError(reason)
         tier, risk_tier = classify_issue(issue, overrides=overrides)
         estimated = estimate_issue_tokens(issue, risk_tier, self.state, self.config.repo)
         decision = self.router.select_model(tier, estimated, risk_tier=risk_tier)
         if decision is None:
-            raise RuntimeError(f"No eligible provider under 80% cap for tier '{tier}'")
+            reason = f"No eligible provider under 80% cap for tier '{tier}'"
+            self._alert_stall(issue, "provider", reason)
+            raise RuntimeError(reason)
+        self.state.clear_stall_alerts(self.config.repo, issue.number)
 
         branch = self.worktrees.branch_name(issue.number)
         wt_path = self.worktrees.worktree_path(issue.number)
