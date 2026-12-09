@@ -50,6 +50,7 @@ Portable, Python-first agentic coding stack uniting `/bootstrap-repo` (template-
 - Implementation roadmap for fresh sessions: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
 - Architecture Decision Record: [docs/adr/0001-architecture.md](docs/adr/0001-architecture.md)
 - Living state snapshot: [STATE.md](STATE.md)
+- Human protocol for every `needs-human` case: [docs/NEEDS_HUMAN.md](docs/NEEDS_HUMAN.md)
 - Stale/unavailable model IDs (never put these in a chain; Copilot `auto` is dead): [docs/STALE_MODELS.md](docs/STALE_MODELS.md)
 - Diagrams: [docs/final-architecture.html](docs/final-architecture.html), [docs/detailed-architecture.html](docs/detailed-architecture.html), [docs/user-journey.html](docs/user-journey.html)
 - Workstation skills (referenced by name, never copied): `tdd`, `ponytail`, `ponytail-review`, `ponytail-audit`, `code-review`, `pr`, `to-spec`, `to-tickets`, `writing-for-agents`, `diagram-design`.
