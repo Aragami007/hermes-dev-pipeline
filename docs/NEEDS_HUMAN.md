@@ -88,8 +88,8 @@ Requeuing without changing anything repeats the same failure. Each row below say
 | Signal | What it means | What to do |
 |---|---|---|
 | `awaiting-human` label, alert with a question and numbered options | The worker paused on a real decision. It costs nothing while it waits. | Reply `/decide <option>` on the issue, or run `hermes-runner decide <path> <N> <option>`. |
-| `[main-red]` in `journalctl --user -u hermes-runner` | `main` fails its own tests, so nothing is dispatched for that repo. | Fix `main`. Dispatch resumes on its own. |
-| `[defer] ... Hermes session <s> is still active` | An earlier turn still holds the worktree. | As for `Gateway stop unconfirmed`. |
-| `[defer] ... No eligible provider under 80% cap` | Every provider for that tier is near its 5 h cap. | Wait, or raise `quota.providers.<p>.max_uncached_tokens_per_window`. |
+| `main is red at <sha>` alert (once per failing commit), `[main-red]` in `journalctl --user -u hermes-runner` | `main` fails its own tests, so nothing is dispatched for that repo. | Fix `main`. Dispatch resumes on its own. |
+| `Waiting (stays queued): Hermes session <s> is still active` alert and issue comment (once) | An earlier turn still holds the worktree. The issue stays queued. | As for `Gateway stop unconfirmed`. |
+| `Waiting (stays queued): No eligible provider under 80% cap` alert and issue comment (once) | Every provider for that tier is near its 5 h cap. The issue stays queued and starts when the window frees up. | Wait, or raise `quota.providers.<p>.max_uncached_tokens_per_window`. |
 | Run `requeued`, comment `requeued this issue at <stage>: Gateway draining` | A Hermes update or restart was in progress. | Nothing. It retries on the next poll. |
 | Issue never claimed, no message | The author or labeler is untrusted, there is an open `Blocked by: #N`, a PR already exists on `issue-<N>`, or the plan awaits approval. | Check those in that order. `hermes-runner approve <repo>` approves a pending plan. |
