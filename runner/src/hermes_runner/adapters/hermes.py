@@ -176,6 +176,7 @@ class HermesAdapter:
             requests=reqs,
             rate_limited=rate_limited,
             timed_out=bool(stopped and rc == 124),
+            turns_exhausted=bool(exhausted),
             error=error if rc else "",
             provider=str(report.get("provider") or ""),
             model=str(report.get("model") or ""),

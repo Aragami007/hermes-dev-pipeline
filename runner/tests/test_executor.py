@@ -460,3 +460,81 @@ def test_executor_skips_stale_model_and_falls_through_chain(tmp_path: Path) -> N
         "openrouter", "qwen/qwen3-coder:free", now=__import__("time").time() + 7 * 86400
     )
     store.close()
+
+
+def _turn_budget_executor(tmp_path: Path, *, writes_code: bool) -> tuple[Any, Any, list[int]]:
+    repo = _setup_repo(tmp_path)
+    store = StateStore(tmp_path / "state.db")
+    cfg = _make_config()
+    resume_turns: list[int] = []
+
+    class OutOfTurnsAdapter:
+        name = "fake"
+
+        def run_once(self, acfg: AdapterRunConfig) -> RunResult:
+            if writes_code:
+                (acfg.worktree / "feat.py").write_text("def ok(): return 0\n", encoding="utf-8")
+            return RunResult(
+                ok=False,
+                exit_code=1,
+                session_id="sess-turns",
+                error="Turn budget exhausted (25/25)",
+                turns_exhausted=True,
+            )
+
+        def resume(self, session_id: str, prompt: str, acfg: AdapterRunConfig) -> RunResult:
+            resume_turns.append(acfg.max_turns)
+            (acfg.worktree / "feat.py").write_text("def ok(): return 1\n", encoding="utf-8")
+            return RunResult(
+                ok=True,
+                exit_code=0,
+                session_id=session_id,
+                output="---PR_SUMMARY---\nSummary: done\n---PR_SUMMARY---",
+            )
+
+        def parse_usage(self, usage_file: Path) -> tuple[int, int, int]:
+            return 0, 0, 1
+
+        def check_installed(self) -> tuple[bool, str]:
+            return True, "ok"
+
+    def gates(wt: Path, *args: Any, **kwargs: Any) -> GateResult:
+        if "return 1" in (wt / "feat.py").read_text(encoding="utf-8"):
+            return GateResult(passed=True, details={"test": (0, "ok")})
+        return GateResult(passed=False, failed_gate="test", output_tail="FAILED test_ok")
+
+    class PassReviewer:
+        def review(self, *args: Any, **kwargs: Any) -> ReviewResult:
+            return ReviewResult(verdict="PASS", engine_used="agy")
+
+    ex = IssueExecutor(
+        config=cfg,
+        state=store,
+        gh=FakeGH(),  # type: ignore[arg-type]
+        worktrees=WorktreeManager(repo, default_branch="main"),
+        adapter=OutOfTurnsAdapter(),
+        reviewer=PassReviewer(),  # type: ignore[arg-type]
+        notifier=Notifier(cfg.notifications),
+        gate_runner=gates,
+    )
+    return ex, store, resume_turns
+
+
+def test_executor_sends_out_of_turns_work_to_the_gate_repair_loop(tmp_path: Path) -> None:
+    # Runs 17 and 19 (#28): 35/35 turns with 367/371 tests passing went straight to a human.
+    ex, store, resume_turns = _turn_budget_executor(tmp_path, writes_code=True)
+    issue = Issue(30, "Feature", "- [ ] a\n- [ ] b\n- [ ] c", ["standard-risk"], "me")
+    run = store.get_run(ex.run_issue(issue))
+    assert run is not None and run["status"] == "pr_opened"
+    assert resume_turns == [ex.config.worker.test_fix_max_turns]
+    store.close()
+
+
+def test_executor_still_escalates_out_of_turns_with_no_changes(tmp_path: Path) -> None:
+    ex, store, resume_turns = _turn_budget_executor(tmp_path, writes_code=False)
+    issue = Issue(31, "Feature", "- [ ] a\n- [ ] b\n- [ ] c", ["standard-risk"], "me")
+    run = store.get_run(ex.run_issue(issue))
+    assert run is not None and run["status"] == "needs_human"
+    assert "Turn budget exhausted" in run["error"]
+    assert resume_turns == []
+    store.close()

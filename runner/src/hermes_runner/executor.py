@@ -280,6 +280,10 @@ class IssueExecutor:
         review = self.config.models.review
         return review.max_diff_files_standard, review.max_diff_lines_standard
 
+    def _has_changes(self, worktree: Path) -> bool:
+        _, _, files, _, _ = check_diff_guard(worktree, self.worktrees.base_ref(), "standard-risk")
+        return files > 0
+
     def _scope_error(self, worktree: Path, decision: RouteDecision) -> str | None:
         limits = self._scope_limits(decision)
         if limits is None:
@@ -711,7 +715,14 @@ class IssueExecutor:
             if res.session_id:
                 self.state.update_run(run_id, session_id=res.session_id)
 
-            if not res.ok:
+            # Out of turns with work on disk: let the gate-repair loop finish it (runs 17, 19).
+            out_of_turns = (
+                not res.ok
+                and res.turns_exhausted
+                and bool(res.session_id)
+                and self._has_changes(worktree)
+            )
+            if not res.ok and not out_of_turns:
                 return self._escalate_needs_human(
                     run_id,
                     issue,
@@ -726,7 +737,13 @@ class IssueExecutor:
                 return self._pause_for_decision(run_id, issue, res.session_id, question, options)
 
             self._sync_progress(
-                run_id, issue, "hermes_implement", "done", "implementation complete"
+                run_id,
+                issue,
+                "hermes_implement",
+                "done",
+                "out of turns; handing partial work to gate repair"
+                if out_of_turns
+                else "implementation complete",
             )
             return self._continue_from_gates(
                 run_id=run_id,

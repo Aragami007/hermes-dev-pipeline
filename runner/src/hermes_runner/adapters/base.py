@@ -56,6 +56,7 @@ class RunResult:
     requests: int = 1
     rate_limited: bool = False
     timed_out: bool = False
+    turns_exhausted: bool = False
     error: str = ""
     provider: str = ""
     model: str = ""
