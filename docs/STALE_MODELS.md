@@ -47,6 +47,8 @@ catalog (`GET https://openrouter.ai/api/v1/models`).
 | openrouter | `nvidia/nemotron-3-ultra-550b-a55b:free` | tools, 1M ctx |
 | openrouter | `nvidia/nemotron-3.5-super-vl:free` | tools, 1M ctx |
 | openrouter | `meta/muse-ember-1.1:free` | tools, 1M ctx |
+| openai-codex | `gpt-6.1-sol` | ChatGPT Codex Pro via Hermes; probed 2026-12-09 |
 
-Policy for this workstation: **no `agy` (Antigravity) or `openai-codex` (ChatGPT) quota for runner
-work; OpenRouter `:free` models and Copilot Pro only.**
+Policy for this workstation: the free + Copilot-only rule was a pilot restriction, lifted
+2026-12-09. Codex (`openai-codex`) leads heavy work and reviews; fast/standard stay free-first and
+escalate to Codex. `agy` and Claude are available but not wired into chains yet.
