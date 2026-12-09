@@ -1,0 +1,19 @@
+# ADR 0001: Initial Architecture — {{project_name}}
+
+- **Status:** Accepted
+- **Date:** {{date}}
+
+## Context
+
+{{purpose}}
+
+## Decisions
+
+1. **Module Boundaries:**
+{{module_map}}
+2. **Agent-Ready Repository Contract:**
+   Standardized via `/bootstrap-repo` with single-source `AGENTS.md`, low-churn `STATE.md`, `.hermes/repo.yaml`, and headless `.hermes/PROMPT.md` for `hermes-runner`.
+
+## Consequences
+
+- Atomic vertical-slice issues labeled `ready-for-agent` can be executed in isolated worktrees with deterministic local verification gates and Draft PR review.

@@ -1,0 +1,87 @@
+repo: {{repo_slug}}
+default_branch: {{default_branch}}
+max_workers: 1
+merge_policy: human-draft  # human-draft (default) | future: auto-align
+
+security:
+  require_trusted_author: true  # only process issues authored/labeled by repo owner or allowed_authors
+  allowed_authors: []           # optional extra GitHub usernames
+  blocked_secret_globs: [".env", ".env.*", "*.pem", "*.key", "id_rsa*"]
+
+notifications:
+  enabled: false                # set true after configuring Discord bot (`DISCORD_BOT_TOKEN`)
+  provider: hermes-send         # hermes-send | webhook | none
+  target: discord               # e.g. discord, discord:#ops, telegram, whatsapp, slack:#dev
+  events: ["stage", "decision", "pr_opened", "needs_human"]
+  github_progress_comment: true # maintain 1 edited live-checkpoint comment on the issue
+
+quota:
+  window_hours: 5
+  safety_reserve_pct: 20        # stop dispatching on a provider at 80% of its 5h window
+  approval_mode: whatsapp-plan  # whatsapp-plan | auto
+  providers:
+    openrouter:
+      max_uncached_tokens_per_window: 5000000
+      max_free_requests_per_day: 1000  # unlocked via $10 one-time lifetime credit; 20 RPM cap
+    copilot:
+      max_uncached_tokens_per_window: 2500000
+    openai-codex:
+      max_uncached_tokens_per_window: 2000000
+    agy:
+      max_uncached_tokens_per_window: 1500000
+    anthropic:
+      max_uncached_tokens_per_window: 1500000
+
+gates:
+  auto_fix:
+{{gate_auto_fix_yaml}}
+  test: "{{gate_test}}"
+  lint: "{{gate_lint}}"
+  format_check: "{{gate_format_check}}"
+
+worker:
+  engine: hermes                # hermes | agy | codex | claude | custom
+  profile: issue-runner         # Hermes-specific isolated profile
+  toolsets: ["terminal", "file", "search"]
+  skills: ["tdd", "ponytail"]
+  test_fix_max_turns: 8
+  review_fix_max_turns: 10
+  log_tail_lines: 80
+
+models:
+  # Policy: OpenRouter :free + Copilot Pro only (no agy / openai-codex). Verified IDs only — see
+  # docs/STALE_MODELS.md in the Skills repo (Copilot `auto` is deprecated; qwen3-coder/devstral/deepseek-r1 :free are gone).
+  tiers:
+    fast:
+      max_turns: 15
+      run_budget_seconds: 600
+      review_effort: low
+      chain:
+        - { provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free", reasoning: low }
+        - { provider: openrouter, model: "openrouter/free", reasoning: low }
+        - { provider: copilot, model: "gpt-4.1", reasoning: low }
+    standard:
+      max_turns: 25
+      run_budget_seconds: 900
+      review_effort: high
+      escalate_from_fast: true
+      chain:
+        - { provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free", reasoning: medium }
+        - { provider: openrouter, model: "meta/muse-ember-1.1:free", reasoning: medium }
+        - { provider: copilot, model: "gpt-4.1", reasoning: medium }
+    heavy:
+      max_turns: 35
+      run_budget_seconds: 1200
+      review_effort: high
+      allow_downgrade: false
+      chain:
+        - { provider: copilot, model: "gpt-4.1", reasoning: high }
+        - { provider: copilot, model: "gpt-4o", reasoning: high }
+  review:
+    timeout_seconds: 300
+    disable_slash_commands: true
+    max_diff_files_standard: 25
+    max_diff_lines_standard: 1500
+    chain:
+      - { engine: hermes, provider: copilot, model: "gpt-4.1", reasoning: high }
+      - { engine: hermes, provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free", reasoning: high }

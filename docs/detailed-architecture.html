@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Detailed Architecture — Scripts, Templates &amp; Dependencies</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Dark Editorial Tokens (style-guide.md) ─────────────────── */
+    :root {
+      --color-paper:       #2d3142;
+      --color-paper-2:     #393e53;
+      --color-ink:         #f5f5f5;
+      --color-muted:       #bfc0c0;
+      --color-soft:        #949eb2;
+      --color-rule:        rgba(245,245,245,0.12);
+      --color-accent:      #f08a59;
+      --color-accent-tint: rgba(240,138,89,0.10);
+      --color-link:        #739fdf;
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Noto Serif', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      min-height: 100vh;
+      padding: 2.5rem 2rem;
+      color: var(--color-ink);
+    }
+
+    .container { max-width: 1280px; margin: 0 auto; }
+
+    .header { margin-bottom: 1.75rem; }
+
+    .header-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.55rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.75rem, 3vw + 0.75rem, 2.35rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.12;
+      color: var(--color-ink);
+      margin-bottom: 0.45rem;
+    }
+
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 0.92rem;
+      line-height: 1.55;
+      color: var(--color-muted);
+      max-width: 78ch;
+    }
+
+    .diagram-container {
+      background: transparent;
+      border: none;
+      padding: 0;
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    svg { width: 100%; min-width: 1260px; display: block; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.95fr;
+      gap: 1rem;
+      margin-top: 1.5rem;
+    }
+
+    @media (max-width: 900px) {
+      .cards { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--color-paper-2);
+      border-radius: 6px;
+      border: 1px solid var(--color-rule);
+      padding: 1.25rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.875rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--color-rule);
+    }
+
+    .card-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.link  { background: var(--color-link); }
+    .card-dot.muted { background: var(--color-muted); }
+
+    .card h3 {
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--color-ink);
+    }
+
+    .card ul {
+      list-style: none;
+      color: var(--color-muted);
+      font-size: 0.8rem;
+      line-height: 1.55;
+    }
+
+    .card li {
+      margin-bottom: 0.38rem;
+      padding-left: 0.875rem;
+      position: relative;
+    }
+
+    .card li::before {
+      content: '—';
+      position: absolute;
+      left: 0;
+      color: var(--color-soft);
+      font-size: 0.75rem;
+    }
+
+    .card code {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--color-ink);
+    }
+
+    .footer {
+      margin-top: 1.75rem;
+      padding-top: 1.15rem;
+      border-top: 1px solid var(--color-rule);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <div class="header">
+      <p class="header-eyebrow">Detailed System Architecture · Modules, Scripts, Templates &amp; Dependencies</p>
+      <h1>Python-First Agentic Stack — Full Component Map</h1>
+      <p class="subtitle">Every deterministic Python script, static template, SQLite WAL store, external CLI dependency, and irreducible LLM boundary across <code>/bootstrap-repo</code> and <code>hermes-runner</code>.</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1260 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="detailed-architecture-title detailed-architecture-desc">
+        <title id="detailed-architecture-title">Detailed Python-First Architecture with Scripts and Dependencies</title>
+        <desc id="detailed-architecture-desc">Detailed component architecture mapping every Python module, static template, SQLite WAL state store, external CLI dependency (git, gh, hermes, agy, uv, pytest, ruff, systemd/launchd), and LLM boundary across /bootstrap-repo and hermes-runner.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#f08a59"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#739fdf"/>
+          </marker>
+        </defs>
+
+        <!-- Background -->
+        <rect width="100%" height="100%" fill="#2d3142"/>
+
+        <!-- ── 3 Flat Zones ──────────────────────────────────────── -->
+        <rect x="24" y="28" width="256" height="432" rx="8"
+              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+        <rect x="40" y="32" width="168" height="12" rx="2" fill="#2d3142"/>
+        <text x="124" y="41" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.14em">1. /BOOTSTRAP-REPO (PY)</text>
+
+        <rect x="368" y="28" width="264" height="432" rx="8"
+              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+        <rect x="384" y="32" width="176" height="12" rx="2" fill="#2d3142"/>
+        <text x="472" y="41" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.14em">2. REPO, STATE &amp; EXT</text>
+
+        <rect x="720" y="28" width="516" height="432" rx="8"
+              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+        <rect x="736" y="32" width="208" height="12" rx="2" fill="#2d3142"/>
+        <text x="840" y="41" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.14em">3. HERMES-RUNNER PACKAGE</text>
+
+        <!-- ── Connectors (100% orthogonal, drawn before nodes) ──── -->
+        <!-- 1. Spec & Audit -> scaffold.py -->
+        <line x1="152" y1="168" x2="152" y2="276"
+              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="160" y="216" width="60" height="12" rx="2" fill="#2d3142"/>
+        <text x="190" y="225" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">3 FIELDS</text>
+
+        <!-- 2a. scaffold.py -> AGENTS.md + STATE.md -->
+        <path d="M 260,300 H 296 Q 304,300 304,292 V 128 Q 304,120 312,120 H 388"
+              fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="312" y="164" width="52" height="12" rx="2" fill="#2d3142"/>
+        <text x="338" y="173" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">RENDER</text>
+
+        <!-- 2b. scaffold.py -> repo.yaml + SQLite WAL -->
+        <path d="M 260,324 H 320 Q 328,324 328,316 V 268 Q 328,260 336,260 H 388"
+              fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="332" y="240" width="52" height="12" rx="2" fill="#2d3142"/>
+        <text x="358" y="249" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">REGISTER</text>
+
+        <!-- 2c. scaffold.py -> GitHub + WhatsApp -->
+        <path d="M 260,348 H 296 Q 304,348 304,356 V 392 Q 304,400 312,400 H 388"
+              fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="312" y="380" width="52" height="12" rx="2" fill="#2d3142"/>
+        <text x="338" y="389" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">GH + 7 LBL</text>
+
+        <!-- 3a. AGENTS.md + STATE.md -> executor + handoff -->
+        <line x1="612" y1="120" x2="740" y2="120"
+              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="644" y="98" width="64" height="12" rx="2" fill="#2d3142"/>
+        <text x="676" y="107" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">QUERY-FILE</text>
+
+        <!-- 3b. repo.yaml + SQLite WAL -> gatekeeper + router + budget -->
+        <path d="M 612,260 H 652 Q 660,260 660,268 V 356 Q 660,364 668,364 H 740"
+              fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="668" y="298" width="48" height="12" rx="2" fill="#2d3142"/>
+        <text x="692" y="307" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">WAL/YAML</text>
+
+        <!-- 3c. GitHub + WhatsApp -> gatekeeper + router + budget -->
+        <line x1="612" y1="400" x2="740" y2="400"
+              stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="644" y="410" width="64" height="12" rx="2" fill="#2d3142"/>
+        <text x="676" y="419" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">GH / WA IN</text>
+
+        <!-- 4a. gatekeeper + router -> executor + handoff (FOCAL ACCENT) -->
+        <line x1="842" y1="340" x2="842" y2="168"
+              stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <rect x="850" y="248" width="64" height="12" rx="2" fill="#2d3142"/>
+        <text x="882" y="257" fill="#f08a59" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">DISPATCH</text>
+
+        <!-- 4b. executor -> gates.py + reviewer.py -->
+        <line x1="944" y1="104" x2="1028" y2="104"
+              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="954" y="84" width="64" height="12" rx="2" fill="#2d3142"/>
+        <text x="986" y="93" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">WORKTREE</text>
+
+        <!-- 4c. gates.py + reviewer.py -> executor (repair / escalate) -->
+        <line x1="1028" y1="140" x2="944" y2="140"
+              stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <rect x="956" y="148" width="60" height="12" rx="2" fill="#2d3142"/>
+        <text x="986" y="157" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">FIX / HAND</text>
+
+        <!-- 4d. gates.py + reviewer.py -> templates + notify + github -->
+        <line x1="1122" y1="168" x2="1122" y2="340"
+              stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="1130" y="248" width="60" height="12" rx="2" fill="#2d3142"/>
+        <text x="1160" y="257" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">VERDICT</text>
+
+        <!-- 4e. templates + notify -> gatekeeper (commands.py WA reply) -->
+        <line x1="1028" y1="388" x2="944" y2="388"
+              stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <rect x="950" y="364" width="72" height="12" rx="2" fill="#2d3142"/>
+        <text x="986" y="373" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">COMMANDS.PY</text>
+
+        <!-- 4f. templates + notify + github -> GitHub + WhatsApp (bottom return highway) -->
+        <path d="M 1122,436 V 488 Q 1122,496 1114,496 H 508 Q 500,496 500,488 V 448"
+              fill="none" stroke="#739fdf" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+        <rect x="752" y="476" width="120" height="12" rx="2" fill="#2d3142"/>
+        <text x="812" y="485" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">PR + WA + STATE_SYNC</text>
+
+        <!-- ── Nodes (9 total, 4px grid) ─────────────────────────── -->
+
+        <!-- Node 1: Spec & Audit Input -->
+        <rect x="44" y="72" width="216" height="96" rx="6" fill="#2d3142"/>
+        <rect x="44" y="72" width="216" height="96" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <rect x="52" y="78" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.45)" stroke-width="0.8"/>
+        <text x="68" y="87" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">LLM</text>
+        <text x="152" y="114" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Desk Planning Skills</text>
+        <text x="152" y="132" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">grill-me · to-spec · audit</text>
+        <text x="152" y="148" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">emits docs/SPEC.md</text>
+
+        <!-- Node 2: scaffold.py + templates/ (FOCAL #1) -->
+        <rect x="44" y="276" width="216" height="96" rx="6" fill="#2d3142"/>
+        <rect x="44" y="276" width="216" height="96" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.4"/>
+        <rect x="52" y="282" width="44" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+        <text x="74" y="291" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PY · 0T</text>
+        <text x="152" y="318" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">scaffold.py + templates/</text>
+        <text x="152" y="336" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">render_arch.py · gh · git</text>
+        <text x="152" y="352" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">opt: --editorial-diagram</text>
+
+        <!-- Node 3: AGENTS.md + STATE.md -->
+        <rect x="388" y="72" width="224" height="96" rx="6" fill="#2d3142"/>
+        <rect x="388" y="72" width="224" height="96" rx="6" fill="rgba(245,245,245,0.04)" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
+        <rect x="396" y="78" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
+        <text x="414" y="87" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FILES</text>
+        <text x="500" y="114" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AGENTS.md + STATE.md</text>
+        <text x="500" y="132" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">.hermes/PROMPT.md (headless)</text>
+        <text x="500" y="148" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">state_sync.py on merge</text>
+
+        <!-- Node 4: repo.yaml + SQLite WAL -->
+        <rect x="388" y="212" width="224" height="96" rx="6" fill="#2d3142"/>
+        <rect x="388" y="212" width="224" height="96" rx="6" fill="rgba(245,245,245,0.04)" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
+        <rect x="396" y="218" width="40" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
+        <text x="416" y="227" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">STATE</text>
+        <text x="500" y="254" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">repo.yaml + SQLite WAL</text>
+        <text x="500" y="272" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">pyyaml · fcntl.flock · 5h DB</text>
+        <text x="500" y="288" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">free 1k/d RPD · 80% caps</text>
+
+        <!-- Node 5: GitHub + WhatsApp -->
+        <rect x="388" y="352" width="224" height="96" rx="6" fill="#2d3142"/>
+        <rect x="388" y="352" width="224" height="96" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
+        <rect x="396" y="358" width="28" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.45)" stroke-width="0.8"/>
+        <text x="410" y="367" fill="#739fdf" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">EXT</text>
+        <text x="500" y="394" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GitHub + WhatsApp</text>
+        <text x="500" y="412" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">gh CLI · hermes send</text>
+        <text x="500" y="428" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">issues · PRs · WA gateway</text>
+
+        <!-- Node 6: gatekeeper + router + budget -->
+        <rect x="740" y="340" width="204" height="96" rx="6" fill="#2d3142"/>
+        <rect x="740" y="340" width="204" height="96" rx="6" fill="#393e53" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="748" y="346" width="44" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.45)" stroke-width="0.8"/>
+        <text x="770" y="355" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PY · 0T</text>
+        <text x="842" y="382" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">gatekeeper + router</text>
+        <text x="842" y="400" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">budget.py · worktree.py</text>
+        <text x="842" y="416" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">systemd 2m / launchd · watch</text>
+
+        <!-- Node 7: executor + handoff.py (FOCAL #2) -->
+        <rect x="740" y="72" width="204" height="96" rx="6" fill="#2d3142"/>
+        <rect x="740" y="72" width="204" height="96" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.4"/>
+        <rect x="748" y="78" width="48" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+        <text x="772" y="87" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PY + LLM</text>
+        <text x="842" y="114" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">executor + handoff.py</text>
+        <text x="842" y="132" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">hermes -p issue-runner</text>
+        <text x="842" y="148" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">tdd · ponytail · --usage-file</text>
+
+        <!-- Node 8: gates.py + reviewer.py -->
+        <rect x="1028" y="72" width="188" height="96" rx="6" fill="#2d3142"/>
+        <rect x="1028" y="72" width="188" height="96" rx="6" fill="#393e53" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
+        <rect x="1036" y="78" width="48" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
+        <text x="1060" y="87" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PY + LLM</text>
+        <text x="1122" y="114" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">gates.py + reviewer.py</text>
+        <text x="1122" y="132" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ruff --fix (0t) · pytest</text>
+        <text x="1122" y="148" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">agy -p M2M JSON · low/high</text>
+
+        <!-- Node 9: templates + notify + github -->
+        <rect x="1028" y="340" width="188" height="96" rx="6" fill="#2d3142"/>
+        <rect x="1028" y="340" width="188" height="96" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
+        <rect x="1036" y="346" width="44" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.45)" stroke-width="0.8"/>
+        <text x="1058" y="355" fill="#739fdf" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PY · 0T</text>
+        <text x="1122" y="382" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">templates + notify.py</text>
+        <text x="1122" y="400" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">github.py · state_sync.py</text>
+        <text x="1122" y="416" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">secret guard · WA / PR fmt</text>
+
+        <!-- ── Legend ────────────────────────────────────────────── -->
+        <line x1="24" y1="532" x2="1236" y2="532" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+        <text x="24" y="554" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="104" y="546" width="14" height="10" rx="2" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.2"/>
+        <text x="126" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Focal scaffold / runner core</text>
+
+        <rect x="304" y="546" width="14" height="10" rx="2" fill="#393e53" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="326" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">0-token Python gate / scheduler</text>
+
+        <line x1="528" y1="551" x2="552" y2="551" stroke="#739fdf" stroke-width="1.2"/>
+        <text x="560" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">GitHub / WhatsApp I/O</text>
+
+        <line x1="712" y1="551" x2="736" y2="551" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="744" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Handoff / WA command / merge sync</text>
+      </svg>
+    </div>
+
+    <!-- Detailed Scripts, Dependencies & LLM Boundary Cards -->
+    <div class="cards">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-dot coral"></span>
+          <h3>0-Token Python Scripts &amp; Templates (12 Modules)</h3>
+        </div>
+        <ul>
+          <li><strong>Bootstrap:</strong> <code>scaffold.py</code> + <code>templates/</code> + <code>render_arch.py</code> (files, 7 labels, <code>gh repo create</code>, <code>repos.yaml</code>).</li>
+          <li><strong>Dispatch &amp; Quota:</strong> <code>gatekeeper.py</code> (trust/deps/spec-skip), <code>router.py</code> (3-tier free-first), <code>budget.py</code> (5h + 1k/d RPD), <code>worktree.py</code>.</li>
+          <li><strong>Checks &amp; Handoffs:</strong> <code>gates.py</code> (0-tok <code>ruff --fix</code> + <code>pytest</code>), <code>handoff.py</code> (~300-tok switch), <code>state_sync.py</code> (post-merge <code>STATE.md</code>).</li>
+          <li><strong>AFK I/O:</strong> <code>templates.py</code> + <code>notify.py</code> + <code>github.py</code> (PR/WA formatting, secret guard), <code>commands.py</code> (pre-LLM WA parser), <code>watch</code> ANSI UI.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-dot muted"></span>
+          <h3>Runtime Dependencies &amp; External CLIs</h3>
+        </div>
+        <ul>
+          <li><strong>Python 3.12+ (<code>uv</code>):</strong> stdlib (<code>sqlite3</code> WAL, <code>fcntl.flock</code>, <code>subprocess</code> <code>shell=False</code>, <code>json</code>, <code>re</code>) + <strong>1 runtime dep: <code>pyyaml</code></strong>.</li>
+          <li><strong>Dev / Gate Tools:</strong> <code>pytest</code>, <code>ruff</code> (format + lint auto-fix), <code>git</code> worktrees, <code>gh</code> CLI.</li>
+          <li><strong>Agent CLIs:</strong> <code>hermes</code> v0.23.6 (<code>-p issue-runner</code>, <code>--usage-file</code>, <code>--format stream-json</code>, <code>send --to whatsapp</code>), <code>agy -p --disable-slash-commands</code> (pluggable: <code>hermes|codex|claude</code>).</li>
+          <li><strong>Scheduler:</strong> Linux <code>systemd --user</code> 2m timer + macOS <code>launchd</code> plist (via portable <code>install.sh</code>).</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-dot link"></span>
+          <h3>Irreducible LLM Boundary (Only 3 Spots)</h3>
+        </div>
+        <ul>
+          <li><strong>1. Desk Planning:</strong> <code>grill-me</code>, <code>to-spec</code>, fresh <code>to-tickets</code> (~200-tok JSON into <code>scaffold.py</code>; optional <code>--editorial-diagram</code>).</li>
+          <li><strong>2. 1:1 Implementation:</strong> <code>hermes -p issue-runner</code> (<code>tdd</code> + <code>ponytail</code> only; 0 MCP/memory). Free-first OpenRouter <code>:free</code> (1,000 req/day) → Copilot Pro → Codex/Gemini/Claude.</li>
+          <li><strong>3. Semantic Review:</strong> <code>agy -p</code> M2M JSON verdict (<code>low</code> for <code>fast</code>, 1× <code>high</code> for <code>std</code>, 2× <code>high</code> for <code>heavy</code>; skipped on docs-only green-lint diffs).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>1 RUNTIME PIP DEP (PYYAML) · 0 UPSTREAM PLUGIN FORKS · 100% PORTABLE AGENT SKILLS</span>
+      <span>12 PYTHON 0-TOKEN MODULES · ONLY 3 IRREDUCIBLE LLM TOUCHPOINTS</span>
+    </div>
+
+  </div>
+</body>
+</html>

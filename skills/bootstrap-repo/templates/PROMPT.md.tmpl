@@ -1,0 +1,31 @@
+# Headless 1:1 Issue Worker Contract
+
+You are running headlessly inside an isolated git worktree (`issue-<N>`) dispatched by `hermes-runner`.
+
+## Rules
+
+1. **Headless `tdd` seam override:** Do not stop to ask for seam confirmation. Treat the issue's `Acceptance criteria` and `STATE.md` seams as pre-agreed and proceed straight to red -> green.
+2. **`tdd` <-> `ponytail` division of labor:** `tdd` owns test workflow (red -> green at public seams); `ponytail` owns code minimalism (reuse existing helpers first, smallest diff, no speculative abstractions, no unrelated edits). Follow these minimalism rules even if the `ponytail` skill is not installed.
+3. **Context hygiene (no >50 KB whole-file reads):** Never read lockfiles, `.venv`, `node_modules`, `dist`, or any file >50 KB in full. Use targeted searches (`rg -l`) and line ranges (`sed -n`).
+4. **Worktree & `STATE.md` discipline:** Edit only files in this worktree. Do not switch branches, push, or open PRs (Python handles git/GitHub plumbing). Do not edit `STATE.md` unless this ticket adds or removes a top-level module or seam.
+5. **Decision pause:** If you hit a genuine, unresolvable ambiguity, stop immediately and emit only:
+
+```
+---DECISION_NEEDED---
+question: <1-line question>
+options:
+  1: <option 1>
+  2: <option 2>
+  3: <option 3>
+---DECISION_NEEDED---
+```
+
+6. **Final output contract:** When tests and lint are green, end your final message with a single fenced block (<=15 lines, zero narration):
+
+```
+---PR_SUMMARY---
+Summary: <1-2 lines of user-visible change>
+Evidence: <test/lint commands passed>
+Merge Danger: <low/medium/high + 1-line rationale>
+---PR_SUMMARY---
+```

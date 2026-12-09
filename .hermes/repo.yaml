@@ -1,0 +1,92 @@
+repo: local/skills
+default_branch: main
+max_workers: 1
+merge_policy: human-draft  # human-draft (default, tentative) | future: auto-align
+
+security:
+  require_trusted_author: true  # only process issues authored/labeled by repo owner or allowed_authors
+  allowed_authors: []           # optional extra GitHub usernames
+  blocked_secret_globs: [".env", ".env.*", "*.pem", "*.key", "id_rsa*"]
+
+notifications:
+  enabled: false                # set true after configuring Discord bot (`DISCORD_BOT_TOKEN`)
+  provider: hermes-send         # hermes-send | webhook | none
+  target: discord               # e.g. discord, discord:#ops, telegram, whatsapp, slack:#dev
+  events: ["stage", "decision", "pr_opened", "needs_human"]
+  github_progress_comment: true # maintain 1 edited live-checkpoint comment on the issue
+
+quota:
+  window_hours: 5
+  safety_reserve_pct: 20        # stop dispatching on a provider at 80% of its 5h window
+  approval_mode: whatsapp-plan  # whatsapp-plan | auto
+  providers:
+    openrouter:
+      max_uncached_tokens_per_window: 5000000
+      max_free_requests_per_day: 1000  # unlocked via $10 one-time lifetime credit; 20 RPM cap
+    copilot:
+      max_uncached_tokens_per_window: 2500000
+    openai-codex:
+      max_uncached_tokens_per_window: 2000000
+    agy:
+      max_uncached_tokens_per_window: 1500000
+    anthropic:
+      max_uncached_tokens_per_window: 1500000
+
+gates:
+  auto_fix:
+    - "uv run ruff format runner/"
+    - "uv run ruff check --fix runner/"
+  test: "uv run pytest"
+  lint: "uv run ruff check runner/"
+  format_check: "uv run ruff format --check runner/"
+
+worker:
+  engine: hermes                # hermes | agy | codex | claude | custom
+  profile: issue-runner         # Hermes-specific isolated profile
+  toolsets: ["terminal", "file", "search"]
+  skills: ["tdd", "ponytail"]
+  test_fix_max_turns: 8
+  review_fix_max_turns: 10
+  log_tail_lines: 80
+
+models:
+  tiers:
+    fast:
+      max_turns: 15
+      run_budget_seconds: 600
+      review_effort: low
+      chain:
+        - { provider: openrouter, model: "qwen/qwen3-coder:free", reasoning: low }
+        - { provider: openrouter, model: "mistralai/devstral-small:free", reasoning: low }
+        - { provider: openrouter, model: "openrouter/free", reasoning: low }
+        - { provider: copilot, model: "auto", reasoning: low }
+    standard:
+      max_turns: 25
+      run_budget_seconds: 900
+      review_effort: high
+      escalate_from_fast: true
+      chain:
+        - { provider: openrouter, model: "qwen/qwen3-coder:free", reasoning: medium }
+        - { provider: openrouter, model: "deepseek/deepseek-r1:free", reasoning: medium }
+        - { provider: openrouter, model: "openrouter/free", reasoning: medium }
+        - { provider: copilot, model: "auto", reasoning: medium }
+        - { provider: openai-codex, model: "gpt-6.1-sol", reasoning: medium }
+        - { provider: agy, model: "auto", reasoning: medium }
+    heavy:
+      max_turns: 35
+      run_budget_seconds: 1200
+      review_effort: high
+      allow_downgrade: false
+      chain:
+        - { provider: openai-codex, model: "gpt-6.1-sol", reasoning: high }
+        - { provider: agy, model: "auto", reasoning: high }
+        - { provider: anthropic, model: "auto", reasoning: high }
+  review:
+    timeout_seconds: 300
+    disable_slash_commands: true
+    max_diff_files_standard: 25
+    max_diff_lines_standard: 1500
+    chain:
+      - { engine: agy, effort: high }
+      - { engine: hermes, provider: openai-codex, reasoning: high }
+      - { engine: hermes, provider: copilot, reasoning: high }

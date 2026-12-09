@@ -1,0 +1,49 @@
+# {{project_name}}
+
+{{purpose}}
+
+## Module Map
+
+{{module_map}}
+
+## Verification Commands
+
+- Auto-fix: `{{gate_auto_fix}}`
+- Test: `{{gate_test}}`
+- Lint: `{{gate_lint}}`
+- Format check: `{{gate_format_check}}`
+
+## Hard Invariants
+
+- **Single-source `AGENTS.md`:** keep agent instructions here; runner-only headless rules live in `.hermes/PROMPT.md`.
+- **Specs stay out of the worker queue:** write specs in `docs/SPEC.md` (or label parent issues `spec`/`epic`, never `ready-for-agent`).
+- **Trust this index:** during `/to-tickets` or `/triage`, trust `AGENTS.md` and `STATE.md` rather than re-scanning the entire repository.
+- **Low-churn `STATE.md`:** 1:1 issue workers do not edit `STATE.md` unless a ticket adds or removes a top-level module or seam; routine refreshes happen on merge.
+- **Compact audit handoff:** when running `ponytail-audit`, write findings to `.scratch/audit-report.md` as a pipe table (`rank | sev | risk_tier | area | defect | acceptance_check`, max ~20 lines), then run `/to-tickets .scratch/audit-report.md` in a fresh session for `must-fix`/`should-fix` items only.
+- **Tamper-proof gates:** `hermes-runner` reads `gates.*` and `security.*` only from `origin/{{default_branch}}`.
+
+## Issue Tracker & Labels (GitHub via `gh`)
+
+| Label | Role |
+|---|---|
+| `ready-for-agent` | Atomic vertical slice ready for `hermes-runner` (never on parent specs) |
+| `in-progress` | Claimed by an active worker |
+| `standard-risk` | Default vertical slice (1 unified review call) |
+| `high-risk` | Auth/security, migrations, concurrency, destructive/external actions, or wide refactors (2 parallel review calls) |
+| `awaiting-human` | Paused cleanly on `---DECISION_NEEDED---` (0 tokens while waiting) |
+| `needs-human` | Failed, escalated, or crashed run needing manual inspection |
+| `blocked` | Blocked by an open `Blocked by: #N` dependency |
+
+### Ticket Risk-Tier Labeling Rule
+
+When `/to-tickets` or `/triage` creates or labels an issue:
+- Apply `high-risk` (alongside `ready-for-agent`) for auth/security, data-loss/migrations, concurrency/locking, destructive/external actions, or wide cross-module refactors.
+- Apply `standard-risk` (alongside `ready-for-agent`) for all other vertical slices.
+- Never apply `ready-for-agent` to parent specs or epics.
+
+## Disclosed Docs & Skills
+
+- Specification: [docs/SPEC.md](docs/SPEC.md)
+- Architecture Decision Record: [docs/adr/0001-architecture.md](docs/adr/0001-architecture.md)
+- Living state snapshot: [STATE.md](STATE.md)
+- Workstation skills (referenced by name, never copied): `grilling`, `to-spec`, `to-tickets`, `ponytail-audit`, `tdd`, `ponytail`, `code-review`, `ponytail-review`, `pr`, `diagram-design`.

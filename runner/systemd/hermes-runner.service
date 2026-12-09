@@ -1,0 +1,13 @@
+[Unit]
+Description=Hermes Auto-Issue Runner (zero-token GitHub issue poller)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/hermes-runner poll
+Nice=10
+IOSchedulingClass=best-effort
+StandardOutput=journal
+StandardError=journal

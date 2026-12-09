@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>End-to-End User Journey — Idea to AFK Draft PR</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Dark Editorial Tokens (style-guide.md) ─────────────────── */
+    :root {
+      --color-paper:       #2d3142;
+      --color-paper-2:     #393e53;
+      --color-ink:         #f5f5f5;
+      --color-muted:       #bfc0c0;
+      --color-soft:        #949eb2;
+      --color-rule:        rgba(245,245,245,0.12);
+      --color-rule-solid:  rgba(191,192,192,0.25);
+      --color-accent:      #f08a59;
+      --color-accent-tint: rgba(240,138,89,0.10);
+      --color-link:        #739fdf;
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Noto Serif', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      min-height: 100vh;
+      padding: 3rem 2rem;
+      color: var(--color-ink);
+    }
+
+    .container { max-width: 1280px; margin: 0 auto; }
+
+    /* ── Header ─────────────────────────────────────────────────── */
+    .header { margin-bottom: 2rem; }
+
+    .header-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.65rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.75rem, 3vw + 0.75rem, 2.4rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.12;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 0.95rem;
+      line-height: 1.55;
+      color: var(--color-muted);
+      max-width: 74ch;
+    }
+
+    /* ── Diagram Container ──────────────────────────────────────── */
+    .diagram-container {
+      background: transparent;
+      border: none;
+      padding: 0;
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    svg { width: 100%; min-width: 1260px; display: block; }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+
+    /* ── Varied Summary Cards (1.15fr 1fr 0.95fr, no shadow) ────── */
+    .cards {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.95fr;
+      gap: 1rem;
+      margin-top: 1.5rem;
+    }
+
+    @media (max-width: 900px) {
+      .cards { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--color-paper-2);
+      border-radius: 6px;
+      border: 1px solid var(--color-rule);
+      padding: 1.25rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.875rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--color-rule);
+    }
+
+    .card-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.link  { background: var(--color-link); }
+    .card-dot.muted { background: var(--color-muted); }
+
+    .card h3 {
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--color-ink);
+      letter-spacing: -0.005em;
+    }
+
+    .card ul {
+      list-style: none;
+      color: var(--color-muted);
+      font-size: 0.8125rem;
+      line-height: 1.55;
+    }
+
+    .card li {
+      margin-bottom: 0.4rem;
+      padding-left: 0.875rem;
+      position: relative;
+    }
+
+    .card li::before {
+      content: '—';
+      position: absolute;
+      left: 0;
+      color: var(--color-soft);
+      font-size: 0.75rem;
+    }
+
+    .card code {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--color-ink);
+    }
+
+    /* ── Footer ─────────────────────────────────────────────────── */
+    .footer {
+      margin-top: 2rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--color-rule);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <div class="header">
+      <p class="header-eyebrow">End-to-End User Journey · Swimlane · Dec 2026</p>
+      <h1>Idea to AFK Draft PR — Developer Journey</h1>
+      <p class="subtitle">Cross-functional flow from interactive brainstorming at your desk to WhatsApp 5-hour plan approval, free-first 1:1 Hermes implementation, two-way decision relay, fresh review, and one-tap merge on GitHub Mobile.</p>
+    </div>
+
+    <!-- Main Diagram -->
+    <div class="diagram-container">
+      <svg viewBox="0 0 1260 556" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="user-journey-title user-journey-desc">
+        <title id="user-journey-title">Developer User Journey from Idea to AFK Draft PR</title>
+        <desc id="user-journey-desc">Swimlane diagram across You (Desk and Phone), Skills and GitHub, and Hermes Runner showing how an idea moves through grill-me, to-spec, bootstrap-repo, to-tickets, 5-hour combined-pool planning, WhatsApp approval and decision relay, 1:1 Hermes implementation, fresh agy review, Draft PR notification, and GitHub Mobile merge triggering the next issue.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#f08a59"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#739fdf"/>
+          </marker>
+        </defs>
+
+        <!-- Background -->
+        <rect width="100%" height="100%" fill="#2d3142"/>
+
+        <!-- ── Swimlanes (3 horizontal lanes, 1px hairlines) ──────── -->
+        <!-- Lane 1: You (Desk & Phone) -->
+        <rect x="24" y="28" width="1212" height="140" rx="6"
+              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+        <text x="76" y="92" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.14em">YOU</text>
+        <text x="76" y="106" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.10em">DESK &amp; PHONE</text>
+
+        <!-- Lane 2: Skills & GitHub -->
+        <rect x="24" y="172" width="1212" height="140" rx="6"
+              fill="rgba(245,245,245,0.01)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+        <text x="76" y="236" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.14em">SKILLS &amp;</text>
+        <text x="76" y="250" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.10em">GITHUB</text>
+
+        <!-- Lane 3: Hermes Runner -->
+        <rect x="24" y="316" width="1212" height="140" rx="6"
+              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+        <text x="76" y="380" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.14em">HERMES</text>
+        <text x="76" y="394" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.10em">RUNNER</text>
+
+        <!-- Vertical lane-label divider -->
+        <line x1="128" y1="28" x2="128" y2="456" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+
+        <!-- ── Connectors & Labels (drawn before nodes, 100% orthogonal) ── -->
+
+        <!-- 1. Step 1 (Idea & Spec) -> Step 2 (/bootstrap-repo) -->
+        <line x1="232" y1="136" x2="232" y2="204"
+              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="240" y="164" width="60" height="12" rx="2" fill="#2d3142"/>
+        <text x="270" y="173" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">SPEC.MD</text>
+
+        <!-- 2. Step 2 (/bootstrap-repo) -> Step 3 (/to-tickets) -->
+        <line x1="316" y1="242" x2="372" y2="242"
+              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="320" y="222" width="48" height="12" rx="2" fill="#2d3142"/>
+        <text x="344" y="231" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">FRESH</text>
+
+        <!-- 3. Step 3 (/to-tickets) -> Step 4 (5h Pool Plan) -->
+        <line x1="456" y1="280" x2="456" y2="348"
+              stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="464" y="308" width="56" height="12" rx="2" fill="#2d3142"/>
+        <text x="492" y="317" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">POLL 2M</text>
+
+        <!-- 4. Step 4 (5h Pool Plan) -> Step 5 (WhatsApp Approval) -->
+        <path d="M 540,386 H 568 Q 576,386 576,378 V 106 Q 576,98 584,98 H 612"
+              fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="584" y="236" width="56" height="12" rx="2" fill="#2d3142"/>
+        <text x="612" y="245" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">WA PLAN</text>
+
+        <!-- 5a. Step 5 (WhatsApp Approval) -> Step 6 (1:1 Hermes + Gates) [FOCAL CORAL HANDOFF] -->
+        <line x1="680" y1="136" x2="680" y2="348"
+              stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <rect x="616" y="274" width="56" height="12" rx="2" fill="#2d3142"/>
+        <text x="644" y="283" fill="#f08a59" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">APPROVE</text>
+
+        <!-- 5b. Step 6 (1:1 Hermes + Gates) -> Step 5 (WhatsApp Decision Pause/Resume) -->
+        <line x1="712" y1="348" x2="712" y2="136"
+              stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <rect x="720" y="236" width="60" height="12" rx="2" fill="#2d3142"/>
+        <text x="750" y="245" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">DECIDE #N</text>
+
+        <!-- 6a. Step 6 (1:1 Hermes + Gates) -> Step 7 (Fresh Review + Fix) -->
+        <line x1="780" y1="372" x2="844" y2="372"
+              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="786" y="352" width="52" height="12" rx="2" fill="#2d3142"/>
+        <text x="812" y="361" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">GREEN</text>
+
+        <!-- 6b. Step 7 (Fresh Review + Fix) -> Step 6 (Conditional Fix Loop) -->
+        <line x1="844" y1="400" x2="780" y2="400"
+              stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <rect x="788" y="408" width="48" height="12" rx="2" fill="#2d3142"/>
+        <text x="812" y="417" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">FIX 1X</text>
+
+        <!-- 7. Step 7 (Fresh Review + Fix) -> Step 8 (Draft PR + Alert) -->
+        <path d="M 1012,386 H 1128 Q 1136,386 1136,378 V 280"
+              fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="1044" y="366" width="60" height="12" rx="2" fill="#2d3142"/>
+        <text x="1074" y="375" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">DRAFT PR</text>
+
+        <!-- 8. Step 8 (Draft PR + Alert) -> Step 9 (Merge on Mobile) -->
+        <line x1="1136" y1="204" x2="1136" y2="136"
+              stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="1144" y="164" width="56" height="12" rx="2" fill="#2d3142"/>
+        <text x="1172" y="173" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">WA PING</text>
+
+        <!-- 9. Step 9 (Merge on Mobile) -> Step 4 (Auto-unblock next issue) -->
+        <path d="M 1220,98 H 1236 Q 1244,98 1244,106 V 472 Q 1244,480 1236,480 H 464 Q 456,480 456,472 V 424"
+              fill="none" stroke="#739fdf" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+        <rect x="808" y="460" width="96" height="12" rx="2" fill="#2d3142"/>
+        <text x="856" y="469" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
+              text-anchor="middle" letter-spacing="0.06em">MERGE -> NEXT</text>
+
+        <!-- ── Nodes (9 total, 4px grid, opaque paper mask first) ── -->
+
+        <!-- Step 1: Idea & Spec (Lane 1, Col 1) -->
+        <rect x="148" y="60" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="148" y="60" width="168" height="76" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
+        <rect x="156" y="66" width="24" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.45)" stroke-width="0.8"/>
+        <text x="168" y="75" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">01</text>
+        <text x="232" y="102" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Idea &amp; Spec</text>
+        <text x="232" y="118" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">grill-me · to-spec</text>
+
+        <!-- Step 2: /bootstrap-repo (Lane 2, Col 1) -->
+        <rect x="148" y="204" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="148" y="204" width="168" height="76" rx="6" fill="#393e53" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
+        <rect x="156" y="210" width="24" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
+        <text x="168" y="219" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02</text>
+        <text x="232" y="246" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">/bootstrap-repo</text>
+        <text x="232" y="262" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">scaffold.py · 7 lbl · 0t</text>
+
+        <!-- Step 3: /to-tickets (Lane 2, Col 2) -->
+        <rect x="372" y="204" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="372" y="204" width="168" height="76" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
+        <rect x="380" y="210" width="24" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.45)" stroke-width="0.8"/>
+        <text x="392" y="219" fill="#739fdf" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">03</text>
+        <text x="456" y="246" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">/to-tickets</text>
+        <text x="456" y="262" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ready-for-agent · risk</text>
+
+        <!-- Step 4: 5h Pool Plan (Lane 3, Col 2) -->
+        <rect x="372" y="348" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="372" y="348" width="168" height="76" rx="6" fill="#393e53" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="380" y="354" width="24" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.45)" stroke-width="0.8"/>
+        <text x="392" y="363" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">04</text>
+        <text x="456" y="390" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">5h Pool Planner</text>
+        <text x="456" y="406" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">free 1k/d · 80% · 0t</text>
+
+        <!-- Step 5: WhatsApp Approval & Decisions (Lane 1, Col 3 — FOCAL #1) -->
+        <rect x="612" y="60" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="612" y="60" width="168" height="76" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.4"/>
+        <rect x="620" y="66" width="24" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+        <text x="632" y="75" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">05</text>
+        <text x="696" y="102" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">WhatsApp Control</text>
+        <text x="696" y="118" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">commands.py · 0-tok WA</text>
+
+        <!-- Step 6: 1:1 Hermes + Gates (Lane 3, Col 3 — FOCAL #2) -->
+        <rect x="612" y="348" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="612" y="348" width="168" height="76" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.4"/>
+        <rect x="620" y="354" width="24" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
+        <text x="632" y="363" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">06</text>
+        <text x="696" y="390" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">1:1 Hermes + Gates</text>
+        <text x="696" y="406" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ruff --fix · handoff.py</text>
+
+        <!-- Step 7: Fresh Review + Fix (Lane 3, Col 4) -->
+        <rect x="844" y="348" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="844" y="348" width="168" height="76" rx="6" fill="#393e53" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
+        <rect x="852" y="354" width="24" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
+        <text x="864" y="363" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">07</text>
+        <text x="928" y="390" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Fresh Review + Fix</text>
+        <text x="928" y="406" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">agy -p · M2M JSON · 1/2</text>
+
+        <!-- Step 8: Draft PR + Alert (Lane 2, Col 5) -->
+        <rect x="1052" y="204" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="1052" y="204" width="168" height="76" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
+        <rect x="1060" y="210" width="24" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.45)" stroke-width="0.8"/>
+        <text x="1072" y="219" fill="#739fdf" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">08</text>
+        <text x="1136" y="246" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Draft PR + Alert</text>
+        <text x="1136" y="262" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">templates.py · WA ping</text>
+
+        <!-- Step 9: Merge on Mobile (Lane 1, Col 5) -->
+        <rect x="1052" y="60" width="168" height="76" rx="6" fill="#2d3142"/>
+        <rect x="1052" y="60" width="168" height="76" rx="6" fill="rgba(191,192,192,0.10)" stroke="#739fdf" stroke-width="1"/>
+        <rect x="1060" y="66" width="24" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.45)" stroke-width="0.8"/>
+        <text x="1072" y="75" fill="#739fdf" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">09</text>
+        <text x="1136" y="102" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Merge on Mobile</text>
+        <text x="1136" y="118" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">state_sync · Closes #N</text>
+
+        <!-- ── Legend (horizontal bottom strip) ──────────────────── -->
+        <line x1="24" y1="504" x2="1236" y2="504" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
+        <text x="24" y="524" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <!-- Legend item 1: Focal -->
+        <rect x="108" y="516" width="14" height="10" rx="2" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.2"/>
+        <text x="130" y="524" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Focal approval &amp; execution</text>
+
+        <!-- Legend item 2: 0-token gate -->
+        <rect x="308" y="516" width="14" height="10" rx="2" fill="#393e53" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="330" y="524" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">0-token quota planner</text>
+
+        <!-- Legend item 3: GitHub / WhatsApp external -->
+        <line x1="484" y1="521" x2="508" y2="521" stroke="#739fdf" stroke-width="1.2"/>
+        <text x="516" y="524" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">GitHub / WhatsApp event</text>
+
+        <!-- Legend item 4: Conditional / feedback loop -->
+        <line x1="680" y1="521" x2="704" y2="521" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="712" y="524" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Decision relay / fix / auto-next loop</text>
+      </svg>
+    </div>
+
+    <!-- Varied Summary Cards (Phase Breakdown) -->
+    <div class="cards">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-dot muted"></span>
+          <h3>Phase 1 — At Your Desk (Steps 01–03)</h3>
+        </div>
+        <ul>
+          <li><strong>01 Idea &amp; Spec:</strong> sharpen idea with <code>/grill-me</code>, synthesize <code>docs/SPEC.md</code> with <code>/to-spec</code>.</li>
+          <li><strong>02 <code>/bootstrap-repo</code>:</strong> LLM extracts 3 tiny fields (~200 tok); <code>scaffold.py</code> + <code>templates/</code> render all files, create repo + 7 labels, and register <code>repos.yaml</code> at 0 tokens.</li>
+          <li><strong>03 <code>/to-tickets</code> (fresh session):</strong> slices <code>docs/SPEC.md</code> into atomic GitHub issues tagged <code>ready-for-agent</code> + <code>standard-risk</code>/<code>high-risk</code> + <code>Blocked by</code>.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-dot coral"></span>
+          <h3>Phase 2 — Walk Away &amp; WhatsApp Control (04–06)</h3>
+        </div>
+        <ul>
+          <li><strong>04 5h Pool Planner (0 tok):</strong> <code>router.py</code> + <code>budget.py</code> pack OpenRouter <code>:free</code> (1,000 req/day) first → Copilot Pro → Paid (80% caps), and <code>templates.py</code> sends the WA plan.</li>
+          <li><strong>05 WhatsApp Control (0 tok):</strong> pre-LLM <code>commands.py</code> parses <code>approve</code>, <code>replan #N heavy</code>, and <code>#N 1</code> decision replies → instant <code>--resume</code> without waking gateway LLM.</li>
+          <li><strong>06 1:1 Hermes + Gates:</strong> <code>-p issue-runner</code> (<code>tdd</code>+<code>ponytail</code>); <code>gates.py</code> runs <code>ruff --fix</code> at 0 tok before any repair; <code>handoff.py</code> switches models in ~300 tok.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-dot link"></span>
+          <h3>Phase 3 — Review, PR &amp; Auto-Next (07–09)</h3>
+        </div>
+        <ul>
+          <li><strong>07 Fresh Review (<code>agy -p</code>):</strong> tier-scaled effort (<code>low</code> for <code>fast</code>, <code>high</code> 1× for <code>std</code>, 2× for <code>heavy</code>) with M2M JSON verdict; max 1 capped <code>--resume</code> fix.</li>
+          <li><strong>08 Draft PR + Alert (0 tok):</strong> <code>templates.py</code> + <code>github.py</code> push <code>issue-&lt;N&gt;</code> (secret-guarded), open Draft PR (<code>Closes #N</code>), and ping WhatsApp via <code>notify.py</code>.</li>
+          <li><strong>09 Merge on GitHub Mobile:</strong> tap Merge → next 2m poll cleans worktree, runs <code>state_sync.py</code> (0 tok), unblocks dependent tickets, and starts the next issue automatically.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>END-TO-END AFK DEVELOPER JOURNEY · 0 TOKENS WHILE IDLE OR WAITING</span>
+      <span>FREE-FIRST COMBINED POOL · WHATSAPP + GITHUB MOBILE CONTROL</span>
+    </div>
+
+  </div>
+</body>
+</html>

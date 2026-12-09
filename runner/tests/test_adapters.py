@@ -1,0 +1,242 @@
+"""Tests for pluggable RunnerAdapter protocol and built-in adapters (P4, T1, O1, X3)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hermes_runner.adapters import get_adapter
+from hermes_runner.adapters import process as worker_process
+from hermes_runner.adapters.agy import AgyAdapter
+from hermes_runner.adapters.base import AdapterRunConfig, RunnerAdapter
+from hermes_runner.adapters.claude import ClaudeAdapter
+from hermes_runner.adapters.codex import CodexAdapter
+from hermes_runner.adapters.custom import CustomAdapter
+from hermes_runner.adapters.hermes import HermesAdapter
+
+
+def _cfg(tmp_path: Path, on_event: Any = None) -> AdapterRunConfig:
+    q = tmp_path / "query.md"
+    q.write_text("Implement issue #1\n", encoding="utf-8")
+    return AdapterRunConfig(
+        worktree=tmp_path,
+        query_file=q,
+        provider="openrouter",
+        model="qwen/qwen3-coder:free",
+        reasoning="medium",
+        max_turns=25,
+        run_budget_seconds=900,
+        usage_file=tmp_path / "usage.json",
+        profile="issue-runner",
+        toolsets=["terminal", "file", "search"],
+        skills=["tdd", "ponytail"],
+        on_event=on_event,
+    )
+
+
+def test_hermes_adapter_builds_isolated_profile_cmd_streams_events_and_parses_usage(
+    tmp_path: Path,
+) -> None:
+    events: list[str] = []
+    cfg = _cfg(tmp_path, on_event=events.append)
+    cfg.usage_file.write_text(
+        json.dumps({"uncached_tokens": 12000, "total_tokens": 15000, "requests": 4}),
+        encoding="utf-8",
+    )
+
+    stream_lines = [
+        json.dumps({"type": "session", "session_id": "sess-42"}) + "\n",
+        json.dumps({"type": "tool_use", "turn": 3, "tool": "terminal", "detail": "pytest"}) + "\n",
+        json.dumps({"type": "result", "text": "---PR_SUMMARY---\nSummary: ok\n---PR_SUMMARY---"})
+        + "\n",
+    ]
+    recorded_cmd: list[str] = []
+    recorded_shell: bool = True
+
+    class FakePopen:
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            nonlocal recorded_cmd, recorded_shell
+            recorded_cmd = cmd
+            recorded_shell = kwargs.get("shell", False)
+            self.stdout = iter(stream_lines)
+            self.stderr = iter([])
+            self.returncode = 0
+
+        def wait(self, timeout: int | None = None) -> int:
+            return self.returncode
+
+        def kill(self) -> None:
+            pass
+
+    adapter = HermesAdapter(popen_factory=FakePopen)
+    assert isinstance(adapter, RunnerAdapter)
+    res = adapter.run_once(cfg)
+
+    assert recorded_shell is False
+    assert recorded_cmd[:3] == ["hermes", "-p", "issue-runner"]
+    assert recorded_cmd.index("--usage-file") < recorded_cmd.index("chat")
+    assert "--run-budget" not in recorded_cmd
+    assert "--oneshot" in recorded_cmd
+    assert "--yolo" in recorded_cmd
+    assert "--format" in recorded_cmd and "stream-json" in recorded_cmd
+    assert "-t" in recorded_cmd and "terminal,file,search" in recorded_cmd
+    assert "-s" in recorded_cmd and "tdd,ponytail" in recorded_cmd
+    assert "--usage-file" in recorded_cmd
+
+    assert res.ok is True
+    assert res.session_id == "sess-42"
+    assert res.uncached_tokens == 12000
+    assert res.total_tokens == 15000
+    assert res.requests == 4
+    assert "---PR_SUMMARY---" in res.output
+    assert any("turn 3/25" in e for e in events)
+
+
+def test_hermes_adapter_resume_uses_resume_flag_and_detects_429(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    recorded: list[str] = []
+
+    class FakePopen429:
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            nonlocal recorded
+            recorded = cmd
+            self.stdout = iter([])
+            self.stderr = iter(["HTTP 429 Too Many Requests: rate limit exceeded\n"])
+            self.returncode = 1
+
+        def wait(self, timeout: int | None = None) -> int:
+            return 1
+
+        def kill(self) -> None:
+            pass
+
+    adapter = HermesAdapter(popen_factory=FakePopen429)
+    res = adapter.resume("sess-42", "Fix test failure", cfg)
+    assert "--resume" in recorded and "sess-42" in recorded
+    assert res.ok is False
+    assert res.rate_limited is True
+
+
+def test_portable_adapters_and_factory(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    seen_cmds: list[tuple[list[str], bool]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append((cmd, kwargs.get("shell", False)))
+        return subprocess.CompletedProcess(
+            args=cmd,
+            returncode=0,
+            stdout=json.dumps({"session_id": "s1", "result": "done"}),
+            stderr="",
+        )
+
+    for adapter in (
+        AgyAdapter(runner=fake_run),
+        CodexAdapter(runner=fake_run),
+        ClaudeAdapter(runner=fake_run),
+        CustomAdapter(["my-agent", "--in", "{worktree}", "--q", "{query_file}"], runner=fake_run),
+    ):
+        res = adapter.run_once(cfg)
+        assert res.ok is True
+
+    assert len(seen_cmds) == 4
+    assert all(shell is False for _, shell in seen_cmds)
+    assert seen_cmds[0][0][0] == "agy"
+    assert seen_cmds[1][0][0] == "codex"
+    assert seen_cmds[2][0][0] == "claude"
+    assert seen_cmds[3][0][0] == "my-agent"
+
+    assert isinstance(get_adapter("hermes"), HermesAdapter)
+    assert isinstance(get_adapter("agy"), AgyAdapter)
+    assert isinstance(get_adapter("codex"), CodexAdapter)
+    assert isinstance(get_adapter("claude"), ClaudeAdapter)
+    assert isinstance(get_adapter("custom", custom_command=["echo", "{query_file}"]), CustomAdapter)
+    with pytest.raises(ValueError):
+        get_adapter("unknown-engine")
+
+
+def test_parse_usage_json_handles_null_fields_and_nested_tokens(tmp_path: Path) -> None:
+    from hermes_runner.adapters.base import parse_usage_json
+
+    null_usage = tmp_path / "null_usage.json"
+    null_usage.write_text(
+        json.dumps({"input_tokens": None, "output_tokens": None, "cached_tokens": None}),
+        encoding="utf-8",
+    )
+    assert parse_usage_json(null_usage) == (0, 0, 1)
+
+    nested_usage = tmp_path / "nested.json"
+    nested_usage.write_text(
+        json.dumps({"tokens": {"input": 9000, "output": 100, "total": 9100, "cache_read": 3000}}),
+        encoding="utf-8",
+    )
+    assert parse_usage_json(nested_usage) == (6000, 9100, 1)
+
+    # Real Hermes `--usage-file` (run 7): `input_tokens` already EXCLUDES cache reads
+    # (agent/turn_usage.py: input_tokens = prompt_tokens - cache_read).
+    hermes = tmp_path / "hermes.json"
+    hermes.write_text(
+        json.dumps(
+            {
+                "input_tokens": 81750,
+                "output_tokens": 11383,
+                "cache_read_tokens": 2364800,
+                "total_tokens": 2457933,
+                "api_calls": 35,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert parse_usage_json(hermes) == (81750, 2457933, 35)
+
+
+def test_hermes_usage_report_is_cache_exclusive() -> None:
+    from hermes_runner.adapters.base import usage_counts
+
+    # Flat Hermes report keys: never subtract cache from an already-exclusive input count.
+    report = {"input_tokens": 9000, "cache_read_tokens": 3000, "total_tokens": 12100}
+    assert usage_counts(report, cache_exclusive=True)[0] == 9000
+
+
+def test_looks_model_unavailable_matches_retired_and_unrouted_models() -> None:
+    from hermes_runner.adapters.base import looks_model_unavailable
+
+    assert looks_model_unavailable('HTTP 400: The requested model "gpt-5.4" has been deprecated')
+    assert looks_model_unavailable("HTTP 400: The requested model is not supported.")
+    assert looks_model_unavailable("No endpoints found for qwen/qwen3-coder:free.")
+    assert looks_model_unavailable("Unknown provider 'copilot'.")
+    assert not looks_model_unavailable("AssertionError: tests failed")
+
+
+def test_hermes_deadline_covers_blocked_pipes(tmp_path: Path) -> None:
+    cfg = replace(_cfg(tmp_path), run_budget_seconds=1)
+    script = "import sys, time; sys.stderr.write('x' * 100_000); time.sleep(2)"
+    started = time.monotonic()
+    result = HermesAdapter()._execute([sys.executable, "-c", script], cfg)
+    assert result.timed_out
+    assert time.monotonic() - started < 2
+
+
+def test_scope_guard_stops_an_active_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = tmp_path / "oversized"
+    monkeypatch.setattr(worker_process, "_SCOPE_CHECK_INTERVAL", 0.02)
+    cfg = replace(_cfg(tmp_path), scope_error=lambda: "scope exceeded" if marker.exists() else None)
+    result = HermesAdapter()._execute(
+        [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; import time; Path('oversized').touch(); time.sleep(2)",
+        ],
+        cfg,
+    )
+    assert result.exit_code == 125
+    assert result.error == "scope exceeded"

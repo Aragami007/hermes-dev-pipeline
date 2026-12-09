@@ -1,0 +1,161 @@
+"""Hermes Agent adapter using isolated `-p issue-runner` profile and live stream-json (T1, O1)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from hermes_runner.adapters.base import (
+    AdapterRunConfig,
+    RunResult,
+    looks_rate_limited,
+    parse_usage_json,
+    read_usage_report,
+    usage_counts,
+    which_binary,
+)
+from hermes_runner.adapters.process import run_worker
+
+
+class HermesAdapter:
+    """Default RunnerAdapter targeting `hermes -p issue-runner chat`."""
+
+    name = "hermes"
+
+    def __init__(self, *, popen_factory: Callable[..., Any] = subprocess.Popen) -> None:
+        self._popen = popen_factory
+
+    def _build_base_cmd(self, cfg: AdapterRunConfig, *, include_route: bool = True) -> list[str]:
+        # Note: `--usage-file` is a top-level hermes flag (must precede `chat`).
+        # gateway_chat accepts the server-side budget via profile config.
+        # run_worker separately enforces the caller's subprocess deadline.
+        cmd = [
+            "hermes",
+            "-p",
+            cfg.profile,
+            "--usage-file",
+            str(cfg.usage_file),
+            "chat",
+            "--in",
+            str(cfg.worktree),
+            "--yolo",
+            "--format",
+            "stream-json",
+        ]
+        if include_route:
+            cmd.extend(["--max-turns", str(cfg.max_turns)])
+            if cfg.provider:
+                cmd.extend(["--provider", cfg.provider])
+            if cfg.model and cfg.model != "auto":
+                cmd.extend(["--model", cfg.model])
+            if cfg.reasoning:
+                cmd.extend(["--reasoning", cfg.reasoning])
+        return cmd
+
+    def _execute(
+        self, cmd: list[str], cfg: AdapterRunConfig, *, session_id: str | None = None
+    ) -> RunResult:
+        output_chunks: list[str] = []
+        result_error = ""
+        reported_exit: int | None = None
+        stream_tokens: dict[str, Any] = {}
+
+        def on_stdout(raw_line: str) -> None:
+            nonlocal session_id, stream_tokens, result_error, reported_exit
+            line = raw_line.strip()
+            if not line:
+                return
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                output_chunks.append(line)
+                return
+            if not isinstance(event, dict):
+                return
+            session_id = event.get("session_id") or session_id
+            if isinstance(event.get("tokens"), dict):
+                stream_tokens = event["tokens"]
+            kind = event.get("type")
+            if kind in ("tool_use", "turn", "progress") and cfg.on_event:
+                turn = event.get("turn")
+                tool = event.get("detail") or event.get("name") or event.get("tool") or kind
+                prefix = f"turn {turn}/{cfg.max_turns}" if turn is not None else kind
+                cfg.on_event(f"{prefix} · {tool}")
+            if kind == "result":
+                result_error = str(event.get("error") or "")
+                if isinstance(event.get("exit_code"), int):
+                    reported_exit = event["exit_code"]
+            text = event.get("text") or event.get("content") or event.get("result")
+            if isinstance(text, str) and kind in ("result", "assistant", "message", "final"):
+                output_chunks.append(text)
+
+        try:
+            completed, stopped = run_worker(cmd, cfg, on_stdout=on_stdout, popen=self._popen)
+        except OSError as exc:
+            return RunResult(ok=False, exit_code=127, error=str(exc))
+
+        rc = completed.returncode or reported_exit or 0
+        output = "\n".join(output_chunks).strip()
+        for line in completed.stderr.splitlines():
+            if line.startswith(("Session:", "session_id:")):
+                session_id = line.partition(":")[2].strip() or session_id
+        stderr = "\n".join(
+            ln
+            for ln in completed.stderr.splitlines()
+            if ln.strip() and not ln.strip().startswith(("Session:", "session_id:"))
+        )
+        report = read_usage_report(cfg.usage_file)
+        uncached, total, reqs = usage_counts(
+            {**report, "tokens": stream_tokens}, cache_exclusive=True
+        )
+        rate_limited = (
+            not stopped and rc != 0 and looks_rate_limited(f"{result_error}\n{stderr}\n{output}")
+        )
+        error = stopped or result_error or stderr or f"hermes exited with code {rc}"
+        return RunResult(
+            ok=(rc == 0),
+            exit_code=rc,
+            session_id=session_id,
+            output=output,
+            uncached_tokens=uncached,
+            total_tokens=total,
+            requests=reqs,
+            rate_limited=rate_limited,
+            timed_out=bool(stopped and rc == 124),
+            error=error if rc else "",
+            provider=str(report.get("provider") or ""),
+            model=str(report.get("model") or ""),
+        )
+
+    def run_once(self, cfg: AdapterRunConfig) -> RunResult:
+        cmd = self._build_base_cmd(cfg)
+        cmd.extend(["--oneshot", "--query-file", str(cfg.query_file)])
+        if cfg.toolsets:
+            cmd.extend(["-t", ",".join(cfg.toolsets)])
+        if cfg.skills:
+            cmd.extend(["-s", ",".join(cfg.skills)])
+        return self._execute(cmd, cfg)
+
+    def resume(self, session_id: str, prompt: str, cfg: AdapterRunConfig) -> RunResult:
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".md", prefix="hermes-resume-", delete=False, encoding="utf-8"
+        ) as tf:
+            tf.write(prompt)
+            prompt_path = Path(tf.name)
+        try:
+            # Omit creation route flags on resume so gateway_chat reuses the frozen route.
+            cmd = self._build_base_cmd(cfg, include_route=False)
+            cmd.extend(["--resume", session_id, "--query-file", str(prompt_path)])
+            return self._execute(cmd, cfg, session_id=session_id)
+        finally:
+            prompt_path.unlink(missing_ok=True)
+
+    def parse_usage(self, usage_file: Path) -> tuple[int, int, int]:
+        return parse_usage_json(usage_file)
+
+    def check_installed(self) -> tuple[bool, str]:
+        return which_binary("hermes")
