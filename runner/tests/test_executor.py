@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -696,6 +698,79 @@ def test_fresh_gate_repair_uses_the_ticket_and_failure_on_the_same_worktree(
     assert "STATIC_PROMPT_RULES" not in prompts[1]
     assert gate_results == [False, True]
     assert store.issue_total_tokens(cfg.repo, issue.number) == 70
+    store.close()
+
+
+_LONG_LINE_CHECK = (
+    "import pathlib, sys; "
+    "bad = [f'{p}:{i}:89: E501 Line too long' for p in sorted(pathlib.Path('.').glob('*.py')) "
+    "for i, line in enumerate(p.read_text().splitlines(), 1) if len(line) > 88]; "
+    "print(*bad, sep='\\n'); sys.exit(1 if bad else 0)"
+)
+
+
+def test_one_gate_repair_fixes_every_failure_it_is_shown(tmp_path: Path) -> None:
+    # Run 33 (#27): the worker's test miscounted rows (26 vs 24) and a line broke E501.
+    # Gates stopped at the test failure and the tail cut the assertion, so one repair could
+    # not fix both. Real gates + pytest here; the fake repair fixes only what its prompt shows.
+    repo = _setup_repo(tmp_path)
+    store = StateStore(tmp_path / "state.db")
+    py = shlex.quote(sys.executable)
+    cfg = _make_config()
+    cfg = dataclasses.replace(
+        cfg,
+        gates=GatesConfig(
+            test=f"{py} -m pytest -q -rN -p no:cacheprovider test_rows.py",
+            lint=f"{py} -c {shlex.quote(_LONG_LINE_CHECK)}",
+        ),
+        # One repair, as ask-swift ran; a 2-line tail drops pytest's `E` line.
+        worker=dataclasses.replace(cfg.worker, test_fix_max_attempts=1, log_tail_lines=2),
+    )
+    repair_prompts: list[str] = []
+    long_line = "ROWS = list(range(24))  # " + "candidate question-to-source mapping " * 3
+
+    class MistakeAdapter:
+        name = "fake"
+
+        def run_once(self, acfg: AdapterRunConfig) -> RunResult:
+            (acfg.worktree / "rows.py").write_text(long_line + "\n", encoding="utf-8")
+            (acfg.worktree / "test_rows.py").write_text(
+                "from rows import ROWS\n\n\ndef test_count():\n    assert len(ROWS) == 26\n",
+                encoding="utf-8",
+            )
+            return RunResult(ok=True, exit_code=0, session_id="impl")
+
+        def resume(self, session_id: str, prompt: str, acfg: AdapterRunConfig) -> RunResult:
+            repair_prompts.append(prompt)
+            if "assert 24 == 26" in prompt:
+                test = acfg.worktree / "test_rows.py"
+                test.write_text(test.read_text().replace("== 26", "== 24"), encoding="utf-8")
+            if "E501" in prompt:
+                (acfg.worktree / "rows.py").write_text("ROWS = list(range(24))\n")
+            return RunResult(
+                ok=True,
+                exit_code=0,
+                session_id=session_id,
+                output="---PR_SUMMARY---\nSummary: fixed\n---PR_SUMMARY---",
+            )
+
+    class PassReviewer:
+        def review(self, *_args: Any, **_kwargs: Any) -> ReviewResult:
+            return ReviewResult(verdict="PASS", engine_used="agy")
+
+    ex = IssueExecutor(
+        config=cfg,
+        state=store,
+        gh=FakeGH(),  # type: ignore[arg-type]
+        worktrees=WorktreeManager(repo, default_branch="main"),
+        adapter=MistakeAdapter(),  # type: ignore[arg-type]
+        reviewer=PassReviewer(),  # type: ignore[arg-type]
+    )
+    issue = Issue(27, "Map candidates", "- [ ] Map all 24 rows", ["standard-risk"], "me")
+    run = store.get_run(ex.run_issue(issue))
+    assert len(repair_prompts) == 1
+    assert "assert 24 == 26" in repair_prompts[0] and "E501" in repair_prompts[0]
+    assert run is not None and run["status"] == "pr_opened", run and run["error"]
     store.close()
 
 
