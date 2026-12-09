@@ -158,7 +158,14 @@ class HermesAdapter:
         rate_limited = (
             not stopped and rc != 0 and looks_rate_limited(f"{result_error}\n{stderr}\n{output}")
         )
-        error = stopped or result_error or stderr or f"hermes exited with code {rc}"
+        # Hermes' result event omits turn_exit_reason, so a max_iterations stop looks like a bare
+        # exit 1; the usage file's API-call count is the only signal (run 17: 35/35).
+        exhausted = ""
+        if rc and cfg.max_turns and reqs >= cfg.max_turns:
+            exhausted = f"Turn budget exhausted ({reqs}/{cfg.max_turns})"
+            if output:
+                exhausted += f". Worker summary: {output[-500:]}"
+        error = stopped or result_error or exhausted or stderr or f"hermes exited with code {rc}"
         return RunResult(
             ok=(rc == 0),
             exit_code=rc,

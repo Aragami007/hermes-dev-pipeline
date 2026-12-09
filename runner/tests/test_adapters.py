@@ -281,3 +281,16 @@ def test_hermes_stall_guard_resets_when_the_failure_changes(
     script = "".join(f"print({line!r})\n" for line in lines)
     result = HermesAdapter()._execute([sys.executable, "-c", script], _cfg(tmp_path))
     assert "stalled" not in result.error
+
+
+def test_hermes_names_an_exhausted_turn_budget_and_keeps_the_summary(tmp_path: Path) -> None:
+    # Run 17: 35/35 API calls, exit 1, no error field -> reported as "hermes exited with code 1".
+    cfg = _cfg(tmp_path)
+    cfg.usage_file.write_text(json.dumps({"api_calls": 25}), encoding="utf-8")
+    summary = "Fixed 3 of 5 defects; normalization bypass still open."
+    result_line = json.dumps({"type": "result", "exit_code": 1, "text": summary})
+    script = f"import sys\nprint({result_line!r})\nsys.exit(1)\n"
+    result = HermesAdapter()._execute([sys.executable, "-c", script], cfg)
+    assert not result.ok
+    assert "Turn budget exhausted (25/25)" in result.error
+    assert summary in result.error
