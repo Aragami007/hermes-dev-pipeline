@@ -118,6 +118,9 @@ print(json.dumps(overrides))
   hermes -p issue-runner config set memory.memory_enabled false
   hermes -p issue-runner config set memory.user_profile_enabled false
   hermes -p issue-runner config set agent.run_budget_seconds 1200
+  # Fail a 429 at once so the runner cools the model down and walks its chain; Hermes would
+  # otherwise sleep out a 600s Retry-After and the worker dies on its deadline (run 18).
+  hermes -p issue-runner config set agent.api_max_retries 1
   isolate_worker_env
   echo "Hermes tuning saved. Use a fresh chat to load the updated session defaults."
   exit 0
@@ -198,6 +201,7 @@ memory:
   user_profile_enabled: false
 agent:
   run_budget_seconds: 1200
+  api_max_retries: 1
 platforms:
   discord:
     enabled: false
