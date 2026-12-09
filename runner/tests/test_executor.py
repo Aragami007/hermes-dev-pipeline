@@ -594,3 +594,78 @@ def test_executor_continues_from_a_saved_resume_point(tmp_path: Path) -> None:
     assert seen["file_present"] is True
     assert "---HANDOFF---" in seen["query"] and "feat.py" in seen["query"]
     store.close()
+
+
+def test_session_cumulative_resume_usage_books_only_the_delta(tmp_path: Path) -> None:
+    """Hermes `--resume` reports the whole session's tokens: book the increase, not the sum."""
+    repo = _setup_repo(tmp_path)
+    store = StateStore(tmp_path / "state.db")
+    cfg = _make_config()
+
+    class FakeAdapter:
+        name = "fake"
+
+        def run_once(self, acfg: AdapterRunConfig) -> RunResult:
+            (acfg.worktree / "feat.py").write_text("def ok(): return True\n", encoding="utf-8")
+            return RunResult(
+                ok=True,
+                exit_code=0,
+                session_id="sess-1",
+                output="---PR_SUMMARY---\nSummary: feat\n---PR_SUMMARY---",
+                uncached_tokens=10_000,
+                total_tokens=12_000,
+                requests=3,
+            )
+
+        def resume(self, session_id: str, prompt: str, acfg: AdapterRunConfig) -> RunResult:
+            (acfg.worktree / "feat.py").write_text("def ok(): return 1\n", encoding="utf-8")
+            return RunResult(
+                ok=True,
+                exit_code=0,
+                session_id=session_id,
+                output="---PR_SUMMARY---\nSummary: fixed\n---PR_SUMMARY---",
+                uncached_tokens=10_400,
+                total_tokens=19_000,
+                requests=1,
+                cumulative_usage=True,
+            )
+
+        def parse_usage(self, usage_file: Path) -> tuple[int, int, int]:
+            return 0, 0, 1
+
+        def check_installed(self) -> tuple[bool, str]:
+            return True, "ok"
+
+    class FakeReviewer:
+        def review(self, *args: Any, **kwargs: Any) -> ReviewResult:
+            return ReviewResult(
+                verdict="FAIL",
+                findings=[Finding("block", "feat.py:1", "wrong return", "return int")],
+                engine_used="agy",
+            )
+
+    ex = IssueExecutor(
+        config=cfg,
+        state=store,
+        gh=FakeGH(),  # type: ignore[arg-type]
+        worktrees=WorktreeManager(repo, default_branch="main"),
+        adapter=FakeAdapter(),
+        reviewer=FakeReviewer(),  # type: ignore[arg-type]
+        notifier=Notifier(cfg.notifications),
+        gate_runner=lambda *a, **k: GateResult(passed=True, details={"test": (0, "ok")}),
+    )
+    issue = Issue(
+        10,
+        "Add feature",
+        "## What to build\nFeature\n## Acceptance criteria\n- [ ] a\n- [ ] b\n- [ ] c",
+        ["standard-risk", "ready-for-agent"],
+        "me",
+    )
+    ex.run_issue(issue)
+    rows = store._conn.execute(
+        "SELECT stage, uncached_tokens, total_tokens FROM usage_ledger ORDER BY id"
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("hermes_implement", 10_000, 12_000),
+        ("fresh_review", 400, 7_000),
+    ]

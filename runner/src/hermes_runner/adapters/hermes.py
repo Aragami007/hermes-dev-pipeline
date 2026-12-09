@@ -152,9 +152,7 @@ class HermesAdapter:
             if ln.strip() and not ln.strip().startswith(("Session:", "session_id:"))
         )
         report = read_usage_report(cfg.usage_file)
-        uncached, total, reqs = usage_counts(
-            {**report, "tokens": stream_tokens}, cache_exclusive=True
-        )
+        uncached, total, reqs = usage_counts({**report, "tokens": stream_tokens})
         rate_limited = (
             not stopped and rc != 0 and looks_rate_limited(f"{result_error}\n{stderr}\n{output}")
         )
@@ -201,7 +199,8 @@ class HermesAdapter:
             # Omit creation route flags on resume so gateway_chat reuses the frozen route.
             cmd = self._build_base_cmd(cfg, include_route=False)
             cmd.extend(["--resume", session_id, "--query-file", str(prompt_path)])
-            return self._execute(cmd, cfg, session_id=session_id)
+            # Hermes reports the resumed session's running totals, not this call's.
+            return replace(self._execute(cmd, cfg, session_id=session_id), cumulative_usage=True)
         finally:
             prompt_path.unlink(missing_ok=True)
 

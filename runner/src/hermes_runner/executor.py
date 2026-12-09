@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from hermes_runner.adapters import get_adapter
@@ -304,7 +305,7 @@ class IssueExecutor:
         return None
 
     def _run_adapter_for_decision(
-        self, decision: RouteDecision, acfg: AdapterRunConfig
+        self, decision: RouteDecision, acfg: AdapterRunConfig, *, run_id: int
     ) -> RunResult:
         adapter = (
             get_adapter(decision.engine, custom_command=self.config.worker.custom_command)
@@ -312,10 +313,16 @@ class IssueExecutor:
             else self.adapter
         )
         acfg.usage_file.unlink(missing_ok=True)
-        return adapter.run_once(acfg)
+        return self._session_call_usage(run_id, adapter.run_once(acfg))
 
     def _resume_adapter(
-        self, decision: RouteDecision, session_id: str, prompt: str, acfg: AdapterRunConfig
+        self,
+        decision: RouteDecision,
+        session_id: str,
+        prompt: str,
+        acfg: AdapterRunConfig,
+        *,
+        run_id: int,
     ) -> RunResult:
         adapter = (
             get_adapter(decision.engine, custom_command=self.config.worker.custom_command)
@@ -323,7 +330,28 @@ class IssueExecutor:
             else self.adapter
         )
         acfg.usage_file.unlink(missing_ok=True)
-        return adapter.resume(session_id, prompt, acfg)
+        return self._session_call_usage(run_id, adapter.resume(session_id, prompt, acfg))
+
+    def _session_call_usage(self, run_id: int, res: RunResult) -> RunResult:
+        """This call's own spend; remember the session's running totals for the next resume."""
+        call = res
+        if res.cumulative_usage:
+            run = self.state.get_run(run_id) or {}
+            prev_uncached = run.get("session_uncached") or 0
+            call = replace(
+                res,
+                uncached_tokens=(
+                    None
+                    if res.uncached_tokens is None
+                    else max(0, res.uncached_tokens - prev_uncached)
+                ),
+                total_tokens=max(0, res.total_tokens - (run.get("session_total") or 0)),
+                cumulative_usage=False,
+            )
+        self.state.update_run(
+            run_id, session_uncached=res.uncached_tokens, session_total=res.total_tokens
+        )
+        return call
 
     def _pause_for_decision(
         self, run_id: int, issue: Issue, session_id: str | None, question: str, options: list[str]
@@ -395,7 +423,7 @@ class IssueExecutor:
                 max_turns=self.config.worker.test_fix_max_turns,
                 stage="local_gates",
             )
-            res = self._resume_adapter(decision, session_id, fix_prompt, acfg)
+            res = self._resume_adapter(decision, session_id, fix_prompt, acfg, run_id=run_id)
             self._record_usage(issue, decision, res, stage="local_gates")
             if not res.ok and (res.timed_out or res.exit_code == 125):
                 return self._escalate_needs_human(run_id, issue, "local_gates", res.error)
@@ -452,7 +480,7 @@ class IssueExecutor:
                 acfg = self._make_adapter_cfg(
                     worktree, query_file, decision, usage_file, run_id, stage="local_gates"
                 )
-                esc_res = self._run_adapter_for_decision(decision, acfg)
+                esc_res = self._run_adapter_for_decision(decision, acfg, run_id=run_id)
                 self._record_usage(issue, decision, esc_res, stage="local_gates")
                 if not esc_res.ok:
                     return self._escalate_needs_human(
@@ -533,7 +561,7 @@ class IssueExecutor:
                 max_turns=self.config.worker.review_fix_max_turns,
                 stage="fresh_review",
             )
-            rep_res = self._resume_adapter(decision, session_id, repair_prompt, acfg)
+            rep_res = self._resume_adapter(decision, session_id, repair_prompt, acfg, run_id=run_id)
             self._record_usage(issue, decision, rep_res, stage="fresh_review")
             if not rep_res.ok:
                 return self._escalate_needs_human(
@@ -678,7 +706,7 @@ class IssueExecutor:
                 f"{decision.provider}/{decision.model}",
             )
             acfg = self._make_adapter_cfg(worktree, query_file, decision, usage_file, run_id)
-            res = self._run_adapter_for_decision(decision, acfg)
+            res = self._run_adapter_for_decision(decision, acfg, run_id=run_id)
             self._record_usage(issue, decision, res)
 
             # Walk the chain past 429s and dead models with a ~300-tok HANDOFF (S2, W4, B2).
@@ -730,7 +758,7 @@ class IssueExecutor:
                     attempt_count=len(tried),
                 )
                 acfg = self._make_adapter_cfg(worktree, query_file, decision, usage_file, run_id)
-                res = self._run_adapter_for_decision(decision, acfg)
+                res = self._run_adapter_for_decision(decision, acfg, run_id=run_id)
                 self._record_usage(issue, decision, res)
 
             if res.session_id:
@@ -824,6 +852,7 @@ class IssueExecutor:
                 f"Human decision selected: {choice}\n"
                 "Proceed with implementation and emit ---PR_SUMMARY--- when done.",
                 acfg,
+                run_id=run_id,
             )
             self._record_usage(issue, decision, res)
             if not res.ok:

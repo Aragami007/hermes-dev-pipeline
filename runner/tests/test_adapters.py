@@ -294,3 +294,47 @@ def test_hermes_names_an_exhausted_turn_budget_and_keeps_the_summary(tmp_path: P
     assert not result.ok
     assert "Turn budget exhausted (25/25)" in result.error
     assert summary in result.error
+
+
+def test_hermes_gross_input_report_subtracts_cache_reads() -> None:
+    from hermes_runner.adapters.base import usage_counts
+
+    # Live `hermes chat` 2026-12-09: `total = input + output`, so `input_tokens` INCLUDES the
+    # 3968 cache reads (Hermes' own session row books 8863 net). Run 21 booked 4.5M "uncached"
+    # Codex tokens this way against a true 85k.
+    report = {
+        "input_tokens": 12831,
+        "cache_read_tokens": 3968,
+        "cache_write_tokens": 0,
+        "output_tokens": 5,
+        "total_tokens": 12836,
+        "api_calls": 1,
+    }
+    assert usage_counts(report) == (8863, 12836, 1)
+    assert usage_counts(report, cache_exclusive=True)[0] == 8863
+    nested = {"tokens": {"input": 12831, "output": 5, "total": 12836, "cache_read": 3968}}
+    assert usage_counts(nested, cache_exclusive=True)[0] == 8863
+
+
+def test_hermes_resume_result_is_flagged_session_cumulative(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    cfg.usage_file.write_text(
+        json.dumps({"input_tokens": 100, "output_tokens": 1, "total_tokens": 101, "api_calls": 1}),
+        encoding="utf-8",
+    )
+
+    class FakePopen:
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            self.stdout = iter([json.dumps({"type": "result", "text": "ok"}) + "\n"])
+            self.stderr = iter([])
+            self.returncode = 0
+
+        def wait(self, timeout: int | None = None) -> int:
+            return 0
+
+        def kill(self) -> None:
+            pass
+
+    adapter = HermesAdapter(popen_factory=FakePopen)
+    assert adapter.resume("sess-1", "fix it", cfg).cumulative_usage is True
+    assert adapter.run_once(cfg).cumulative_usage is False

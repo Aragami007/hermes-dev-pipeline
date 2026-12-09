@@ -60,6 +60,9 @@ class RunResult:
     error: str = ""
     provider: str = ""
     model: str = ""
+    # Token counts cover the whole session, not this call (Hermes `--resume`): the executor
+    # books the increase over the session's previous report.
+    cumulative_usage: bool = False
 
 
 @runtime_checkable
@@ -103,8 +106,10 @@ def parse_usage_json(usage_file: Path) -> tuple[int, int, int]:
 def usage_counts(data: dict, *, cache_exclusive: bool = False) -> tuple[int | None, int, int]:
     """Return (uncached_input, total, requests).
 
-    Hermes reports `input_tokens` already net of cache reads (`cache_exclusive`); an input count
-    smaller than the cached count can only be cache-exclusive too, so never subtract twice.
+    Hermes has reported `input_tokens` both net of cache reads (run 7: total = input + cache +
+    output) and gross (2026-12-09 `chat`: total = input + output). A known total settles which:
+    if it already counts the cache on top of the input, the input is net. Without a total,
+    `cache_exclusive` decides; an input smaller than the cache can only be net.
     """
     tokens = data.get("tokens") if isinstance(data.get("tokens"), dict) else {}
     input_value = data.get("input_tokens")
@@ -116,6 +121,9 @@ def usage_counts(data: dict, *, cache_exclusive: bool = False) -> tuple[int | No
         data.get("cached_tokens") or data.get("cache_read_tokens") or tokens.get("cache_read")
     )
     cache_write = _to_int(data.get("cache_write_tokens") or tokens.get("cache_write"))
+    reported_total = _to_int(data.get("total_tokens") or tokens.get("total"))
+    if reported_total and cached + cache_write:
+        cache_exclusive = reported_total >= inp + cached + cache_write
     uncached = next(
         (
             _to_int(data[key])
@@ -126,7 +134,7 @@ def usage_counts(data: dict, *, cache_exclusive: bool = False) -> tuple[int | No
         if input_value is not None
         else None,
     )
-    total = _to_int(data.get("total_tokens") or tokens.get("total")) or (inp + out) or uncached
+    total = reported_total or (inp + out) or uncached
     requests = next(
         (
             _to_int(value)

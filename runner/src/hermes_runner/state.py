@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS runs (
     decision_question TEXT,
     decision_options_json TEXT,
     error TEXT NOT NULL DEFAULT '',
+    session_uncached INTEGER,
+    session_total INTEGER,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -146,6 +148,8 @@ _RUN_UPDATABLE_COLS = frozenset(
         "provider",
         "model",
         "session_id",
+        "session_uncached",
+        "session_total",
         "pid",
         "attempt_count",
         "worktree_path",
@@ -181,6 +185,11 @@ class StateStore:
             ):
                 if name not in columns:
                     self._conn.execute(f"ALTER TABLE usage_ledger ADD COLUMN {name} {definition}")
+            run_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(runs)")}
+            # The worker session's last reported running totals (Hermes `--resume` reports them).
+            for name in ("session_uncached", "session_total"):
+                if name not in run_columns:
+                    self._conn.execute(f"ALTER TABLE runs ADD COLUMN {name} INTEGER")
 
     def close(self) -> None:
         self._conn.close()
