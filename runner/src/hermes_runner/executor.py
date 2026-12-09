@@ -391,6 +391,22 @@ class IssueExecutor:
             return f"Issue token budget exhausted ({limit:,} total tokens)"
         return None
 
+    def _park_over_budget(self, issue: Issue, reason: str) -> None:
+        """Take an over-budget issue out of the queue once, so it never stalls silently."""
+        used = self.state.issue_total_tokens(self.config.repo, issue.number)
+        detail = f"{reason}; {used:,} used across earlier runs"
+        self.gh.swap_labels(issue.number, add=["needs-human"], remove=["ready-for-agent"])
+        self.gh.post_comment(
+            issue.number,
+            f"hermes-runner did not start this issue: {detail}.\n"
+            "Raise `quota.max_total_tokens_per_issue` in `.hermes/repo.yaml` or split the "
+            "issue, then re-add `ready-for-agent`.",
+        )
+        self.notifier.send(
+            "needs_human",
+            format_needs_human(self.config.repo, issue.number, issue.title, detail),
+        )
+
     def _make_adapter_cfg(
         self,
         worktree: Path,
@@ -865,6 +881,7 @@ class IssueExecutor:
     def run_issue(self, issue: Issue, *, overrides: dict[int, str] | None = None) -> int:
         """Run a full 1:1 isolated issue session from claim through PR (O1, S5)."""
         if reason := self._budget_error(issue.number):
+            self._park_over_budget(issue, reason)
             raise RuntimeError(reason)
         worktree = self.worktrees.worktree_path(issue.number)
         if session := active_worktree_session(self.config.worker.profile, worktree):
