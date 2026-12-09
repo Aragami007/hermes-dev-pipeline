@@ -67,3 +67,40 @@ def test_run_gates_truncates_failure_output_to_tail_80_lines(tmp_path: Path) -> 
     assert len(lines) == 80
     assert lines[-1] == "pytest-line-119"
     assert "pytest-line-10" not in lines
+
+
+def test_run_gates_reports_every_failing_gate_together(tmp_path: Path) -> None:
+    # Run 33 (#27): the test failure hid a lint failure, so one repair could not fix both.
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if "pytest" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, "FAILED tests/t.py::test_a", "")
+        if "--check" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "ok", "")
+        return subprocess.CompletedProcess(cmd, 1, "E501 Line too long (131 > 100)", "")
+
+    cfg = GatesConfig(
+        test="uv run pytest", lint="uv run ruff check .", format_check="ruff format --check ."
+    )
+    res = run_gates(tmp_path, cfg, run_auto_fix=False, runner=fake_run)
+    assert res.passed is False
+    assert res.failed_gate == "test, lint"
+    assert "[test failed]\nFAILED tests/t.py::test_a" in res.output_tail
+    assert "[lint failed]\nE501 Line too long" in res.output_tail
+    assert set(res.details) == {"test", "lint", "format_check"}
+
+
+def test_truncate_tail_keeps_assertion_lines_above_the_tail() -> None:
+    output = "\n".join(
+        [
+            ">       assert len(mapping) == 26",
+            "E       AssertionError: assert 24 == 26",
+            "tests/test_p02b_mapping.py:196: AssertionError",
+            *(f"noise-{i}" for i in range(100)),
+            "FAILED tests/test_p02b_mapping.py::test_cli - AssertionError",
+        ]
+    )
+    excerpt = truncate_tail(output, lines=50)
+    assert excerpt.startswith("Key failure lines:\nE       AssertionError: assert 24 == 26\n")
+    assert "tests/test_p02b_mapping.py:196: AssertionError" in excerpt
+    assert excerpt.endswith("FAILED tests/test_p02b_mapping.py::test_cli - AssertionError")
+    assert excerpt.count("FAILED tests/test_p02b_mapping.py") == 1

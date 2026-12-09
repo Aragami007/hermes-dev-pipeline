@@ -46,7 +46,7 @@ worker:
   profile: issue-runner         # Hermes-specific isolated profile
   toolsets: ["file"]
   skills: ["tdd", "ponytail"]
-  test_fix_max_attempts: 1
+  test_fix_max_attempts: 2
   fresh_gate_repairs: true
   runner_owns_checks: true
   test_fix_max_turns: 4

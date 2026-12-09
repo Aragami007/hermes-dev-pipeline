@@ -398,15 +398,19 @@ def _push_worktree_for_repo(
     issue_num: int,
 ) -> tuple[bool, str]:
     """Commit, secret-check, push `issue-<N>` worktree, and open a PR at 0 tokens."""
-    wt_mgr = WorktreeManager(repo_path, cfg.default_branch)
+    wt_mgr = WorktreeManager(
+        repo_path,
+        default_branch=cfg.default_branch,
+        blocked_secret_globs=cfg.security.blocked_secret_globs,
+    )
     wt_path = wt_mgr.worktree_path(issue_num)
     if not wt_path.exists():
         return False, f"No worktree found at {wt_path} for #{issue_num}."
-    gh = GitHubClient(repo_path, cfg.repo)
+    gh = GitHubClient(cfg.repo, cwd=repo_path)
     issue = gh.get_issue(issue_num)
     title = issue.title if issue else f"Issue #{issue_num}"
     wt_mgr.commit_if_dirty(wt_path, f"feat: resolve #{issue_num} ({title})")
-    wt_mgr.push(wt_path, issue_num, cfg.security.blocked_secret_globs)
+    wt_mgr.push(wt_path, wt_mgr.branch_name(issue_num))
     existing = gh.list_open_prs_for_branch(f"issue-{issue_num}")
     if existing:
         pr_url = str(existing[0].get("url") or "")

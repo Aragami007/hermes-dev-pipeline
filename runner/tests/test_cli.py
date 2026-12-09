@@ -269,3 +269,49 @@ def test_s1_baseline_check_runs_against_clean_origin_not_dirty_working_tree(
 
     passed_broken, _detail = _check_main_baseline(repo, wt_mgr, gates)
     assert passed_broken is False
+
+
+def test_push_opens_a_pr_with_the_runners_own_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hermes_runner.cli as cli
+
+    (tmp_path / ".worktrees" / "issue-7").mkdir(parents=True)
+    cfg = RepoConfig(repo="acme/demo")
+    calls: dict[str, object] = {}
+
+    class FakeGH:
+        def __init__(self, repo: str, *, cwd: Path) -> None:
+            calls["gh"] = (repo, cwd)
+
+        def get_issue(self, n: int) -> object:
+            return type("I", (), {"title": "Thing"})()
+
+        def list_open_prs_for_branch(self, branch: str) -> list[dict[str, str]]:
+            return []
+
+        def create_pr(self, **kwargs: object) -> str:
+            calls["pr"] = kwargs["head"]
+            return "https://github.com/acme/demo/pull/1"
+
+        def swap_labels(self, n: int, **kwargs: object) -> None:
+            calls["labels"] = kwargs
+
+    class FakeWT(cli.WorktreeManager):
+        def commit_if_dirty(self, wt_path: Path, message: str) -> bool:
+            return False
+
+        def push(self, wt_path: Path, branch: str) -> None:
+            calls["push"] = (wt_path, branch, self.blocked_secret_globs)
+
+    monkeypatch.setattr(cli, "GitHubClient", FakeGH)
+    monkeypatch.setattr(cli, "WorktreeManager", FakeWT)
+    ok, msg = cli._push_worktree_for_repo(tmp_path, cfg, 7)
+    assert ok and "pull/1" in msg
+    assert calls["gh"] == ("acme/demo", tmp_path)
+    assert calls["push"] == (
+        tmp_path / ".worktrees" / "issue-7",
+        "issue-7",
+        tuple(cfg.security.blocked_secret_globs),
+    )
+    assert calls["pr"] == "issue-7"

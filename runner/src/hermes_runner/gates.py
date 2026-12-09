@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 from collections.abc import Callable
@@ -10,12 +11,20 @@ from pathlib import Path
 
 from hermes_runner.config import GatesConfig
 
+_KEY_LINE = re.compile(r"^(E  |FAILED |ERROR |\S+\.py:\d+: )")
+
 
 def truncate_tail(text: str, *, lines: int = 80) -> str:
     """Keep failing pytest IDs and a bounded gate-output excerpt."""
     if lines <= 0:
         return ""
-    tail = "\n".join(text.splitlines()[-lines:])
+    all_lines = text.splitlines()
+    tail = "\n".join(all_lines[-lines:])
+    # Assertion lines sit above pytest's summary; keep any the tail would drop (run 33, #27).
+    in_tail = set(all_lines[-lines:])
+    key = [line for line in all_lines if _KEY_LINE.match(line) and line not in in_tail][:20]
+    if key:
+        tail = "Key failure lines:\n" + "\n".join(line[:200] for line in key) + "\n...\n" + tail
     if len(tail) <= 6_000:
         return tail
     failures = [
@@ -92,20 +101,30 @@ def run_gates(
         ("format_check", gates.format_check),
     ]
     details: dict[str, tuple[int, str]] = {}
+    failures: list[tuple[str, str]] = []
 
+    # Run every gate so one repair sees all failures, not just the first (run 33, #27).
     for name, cmd in checks:
         if not cmd.strip():
             continue
         rc, out = _run_cmd(worktree, cmd, runner)
         details[name] = (rc, out)
         if rc != 0:
-            return GateResult(
-                passed=False,
-                failed_gate=name,
-                output_tail=truncate_tail(out, lines=tail_lines),
-                auto_fix_ran=auto_fix_ran,
-                details=details,
-            )
+            failures.append((name, truncate_tail(out, lines=tail_lines)))
+
+    if failures:
+        output = (
+            failures[0][1]
+            if len(failures) == 1
+            else "\n\n".join(f"[{name} failed]\n{tail}" for name, tail in failures)
+        )
+        return GateResult(
+            passed=False,
+            failed_gate=", ".join(name for name, _ in failures),
+            output_tail=output,
+            auto_fix_ran=auto_fix_ran,
+            details=details,
+        )
 
     return GateResult(
         passed=True,
