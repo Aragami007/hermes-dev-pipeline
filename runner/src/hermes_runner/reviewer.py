@@ -4,15 +4,23 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from hermes_runner.adapters.base import RunResult, read_usage_report, usage_counts
+from hermes_runner.adapters.base import RunResult, read_usage_report, usage_fields
+from hermes_runner.adapters.codex import codex_output
+from hermes_runner.adapters.hermes_gateway import (
+    interrupt_session,
+    provider_usage_marker,
+    provider_usage_since,
+    session_usage,
+)
 from hermes_runner.config import RepoConfig, ReviewEngineSpec
 from hermes_runner.github import Issue
 
@@ -178,10 +186,12 @@ def check_diff_guard(
     return True, "ok", len(files), total_lines, files
 
 
-def get_filtered_diff(worktree: Path, base_ref: str, *, max_chars: int = 60_000) -> str:
+def get_filtered_diff(
+    worktree: Path, base_ref: str, *, max_chars: int = 60_000, context_lines: int = 1
+) -> str:
     """Compute diff excluding lockfiles and generated assets with --stat fallback (T7)."""
     res = subprocess.run(
-        ["git", "diff", base_ref, "--", ".", *DIFF_EXCLUDES],
+        ["git", "diff", f"--unified={context_lines}", base_ref, "--", ".", *DIFF_EXCLUDES],
         cwd=worktree,
         shell=False,
         capture_output=True,
@@ -243,6 +253,17 @@ def _stream_result_text(stdout: str) -> str:
     return text
 
 
+def _stream_session_id(stdout: str) -> str | None:
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and isinstance(event.get("session_id"), str):
+            return event["session_id"]
+    return None
+
+
 def _parse_review_json(raw: str) -> tuple[str, list[Finding]]:
     text = raw.strip()
     start = text.find("{")
@@ -291,13 +312,23 @@ class Reviewer:
 
     def _build_prompt(self, rubric: str, issue: Issue, diff: str) -> str:
         schema = json.dumps(REVIEW_JSON_SCHEMA, separators=(",", ":"))
+        sections = re.split(r"(?m)^##[ \t]+", issue.body)
+        review_sections = {"what to build", "acceptance criteria"}
+        requirements = [
+            section[:3_000]
+            for section in sections[1:]
+            if section.partition("\n")[0].strip().lower() in review_sections
+        ]
+        issue_context = ("\n\n".join(requirements) if requirements else issue.body)[:6_000]
         return (
             f"{rubric}\n"
             "The runner's tests, lint and format gates already passed on this diff: do not "
             "report test or lint failures; judge behavior by reading the code.\n"
+            "Before assigning a blocker, check that the code's actual result differs from "
+            "the required result. A request to rerun passing checks is not a blocker.\n"
             f"JSON schema (reply with one object, no prose, no tools):\n{schema}\n"
             f"## Issue #{issue.number}: {issue.title}\n"
-            f"{issue.body}\n\n"
+            f"{issue_context}\n\n"
             f"## Filtered Git Diff\n```diff\n{diff}\n```\n"
         )
 
@@ -360,10 +391,12 @@ class Reviewer:
         elif engine == "claude":
             cmd = ["claude", "-p", "--output-format", "json", "--max-turns", "1"]
         elif engine == "codex":
-            cmd = ["codex", "exec", "--cd", str(worktree)]
+            cmd = ["codex", "exec", "--json", "--cd", str(worktree)]
         else:
             return False, f"Unsupported review engine: {engine}", None
 
+        profile = self.config.worker.profile
+        marker = provider_usage_marker(profile) if engine == "hermes" else 0
         try:
             res = self._runner(
                 cmd,
@@ -375,14 +408,41 @@ class Reviewer:
                 timeout=timeout,
                 check=False,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            usage = self._engine_usage(spec, usage_file, "")
-            return False, str(exc), usage
+        except OSError as exc:
+            return False, str(exc), None
+        except subprocess.TimeoutExpired as exc:
+            output = (
+                exc.stdout.decode(errors="replace")
+                if isinstance(exc.stdout, bytes)
+                else (exc.stdout or "")
+            )
+            error = str(exc)
+            usage = self._engine_usage(spec, usage_file, output)
+            if engine == "hermes" and (session := _stream_session_id(output)):
+                if not interrupt_session(profile, session):
+                    error = f"Hermes review timed out. Gateway stop unconfirmed for {session}"
+                live = usage_fields(session_usage(profile, session))
+                if live["token_usage_known"] and live["total_tokens"] > usage.total_tokens:
+                    usage = replace(usage, **live)
+                usage = replace(
+                    usage, provider_usage=provider_usage_since(profile, marker, session)
+                ).with_provider_usage()
+            return False, error, usage
 
         usage = self._engine_usage(spec, usage_file, res.stdout)
         if engine == "hermes":
+            usage = replace(
+                usage,
+                provider_usage=provider_usage_since(
+                    profile, marker, _stream_session_id(res.stdout)
+                ),
+            ).with_provider_usage()
             res = subprocess.CompletedProcess(
                 res.args, res.returncode, _stream_result_text(res.stdout), res.stderr
+            )
+        elif engine == "codex":
+            res = subprocess.CompletedProcess(
+                res.args, res.returncode, codex_output(res.stdout)[0], res.stderr
             )
         if res.returncode != 0:
             # A model that tried a tool and hit --max-turns may still have answered in full;
@@ -394,34 +454,39 @@ class Reviewer:
         return True, res.stdout, usage
 
     @staticmethod
-    def _engine_usage(spec: ReviewEngineSpec, usage_file: Path, output: str) -> RunResult | None:
+    def _engine_usage(spec: ReviewEngineSpec, usage_file: Path, output: str) -> RunResult:
         report = read_usage_report(usage_file)
-        if not report and spec.engine == "agy":
+        if not report and spec.engine in {"agy", "claude"}:
             try:
                 envelope = json.loads(output)
             except ValueError:
-                return None
+                envelope = None
             if isinstance(envelope, dict) and isinstance(envelope.get("usage"), dict):
                 report = {
                     **envelope["usage"],
                     "model": envelope.get("model"),
                     "turns": envelope.get("num_turns"),
                 }
-        if not report:
-            return None
-        uncached, total, calls = usage_counts(report, cache_exclusive=spec.engine == "hermes")
+        if not report and spec.engine == "codex":
+            _, report = codex_output(output)
         return RunResult(
             ok=True,
             exit_code=0,
             provider=str(report.get("provider") or spec.provider or spec.engine),
             model=str(report.get("model") or spec.model or ""),
-            uncached_tokens=uncached,
-            total_tokens=total,
-            requests=calls,
+            **usage_fields(report, cache_exclusive=spec.engine in {"hermes", "claude"}),
         )
 
     def _run_single_review(
-        self, rubric: str, issue: Issue, diff: str, worktree: Path, effort: str
+        self,
+        rubric: str,
+        issue: Issue,
+        diff: str,
+        worktree: Path,
+        effort: str,
+        *,
+        remaining_tokens: Callable[[], int | None] | None = None,
+        on_usage: Callable[[RunResult], None] | None = None,
     ) -> ReviewResult:
         prompt = self._build_prompt(rubric, issue, diff)
         failures: list[str] = []
@@ -430,6 +495,10 @@ class Reviewer:
         with tempfile.TemporaryDirectory(prefix="hermes-review-") as directory:
             usage_file = Path(directory) / "usage.json"
             for spec in self.config.models.review.chain:
+                available = remaining_tokens() if remaining_tokens is not None else None
+                if available is not None and available <= 0:
+                    failures.append("Issue token budget exhausted before review attempt")
+                    break
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     failures.append("review deadline reached")
@@ -440,6 +509,18 @@ class Reviewer:
                 )
                 if attempt is not None:
                     usage.append(attempt)
+                    if on_usage is not None:
+                        on_usage(attempt)
+                if not ok and "Gateway stop unconfirmed" in out:
+                    failures.append(out)
+                    break
+                if (
+                    remaining_tokens is not None
+                    and (ok or attempt is not None)
+                    and (attempt is None or not attempt.has_token_usage)
+                ):
+                    failures.append(f"{spec.engine} did not report review token usage")
+                    break
                 if not ok:
                     failures.append(f"{spec.engine} unavailable")
                     continue
@@ -462,6 +543,8 @@ class Reviewer:
         *,
         tier: str = "standard",
         risk_tier: str = "standard-risk",
+        remaining_tokens: Callable[[], int | None] | None = None,
+        on_usage: Callable[[RunResult], None] | None = None,
     ) -> ReviewResult:
         """Run S3 diff guard, fast docs-only skip (W3), and tier-scaled M2M JSON review (T3)."""
         rev_cfg = self.config.models.review
@@ -485,19 +568,46 @@ class Reviewer:
         tier_config = self.config.models.tiers.get(tier)
         effort = tier_config.review_effort if tier_config else ("low" if tier == "fast" else "high")
         dual = tier == "heavy" or risk_tier == "high-risk"
+        blast_radius_diff = get_filtered_diff(worktree, base_ref, context_lines=0) if dual else ""
 
-        if not dual:
+        if remaining_tokens is not None:
+            # Each attempt must settle before the next reviewer can use the remaining allowance.
+            first = self._run_single_review(
+                _UNIFIED_RUBRIC,
+                issue,
+                diff,
+                worktree,
+                effort,
+                remaining_tokens=remaining_tokens,
+                on_usage=on_usage,
+            )
+            if not dual or first.escalate_reason:
+                return first
+            second = self._run_single_review(
+                _BLAST_RADIUS_RUBRIC,
+                issue,
+                blast_radius_diff,
+                worktree,
+                effort,
+                remaining_tokens=remaining_tokens,
+                on_usage=on_usage,
+            )
+        elif not dual:
             return self._run_single_review(_UNIFIED_RUBRIC, issue, diff, worktree, effort)
-
-        # High-risk / heavy: 2 parallel review calls (T3)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            f1 = pool.submit(
-                self._run_single_review, _UNIFIED_RUBRIC, issue, diff, worktree, effort
-            )
-            f2 = pool.submit(
-                self._run_single_review, _BLAST_RADIUS_RUBRIC, issue, diff, worktree, effort
-            )
-            first, second = f1.result(), f2.result()
+        else:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f1 = pool.submit(
+                    self._run_single_review, _UNIFIED_RUBRIC, issue, diff, worktree, effort
+                )
+                f2 = pool.submit(
+                    self._run_single_review,
+                    _BLAST_RADIUS_RUBRIC,
+                    issue,
+                    blast_radius_diff,
+                    worktree,
+                    effort,
+                )
+                first, second = f1.result(), f2.result()
 
         merged = first.findings + second.findings
         usage = first.usage + second.usage

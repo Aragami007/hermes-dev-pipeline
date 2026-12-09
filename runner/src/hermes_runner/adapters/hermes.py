@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import sqlite3
 import subprocess
 import tempfile
 from collections.abc import Callable
@@ -19,8 +17,14 @@ from hermes_runner.adapters.base import (
     looks_rate_limited,
     parse_usage_json,
     read_usage_report,
-    usage_counts,
+    usage_fields,
     which_binary,
+)
+from hermes_runner.adapters.hermes_gateway import (
+    interrupt_session,
+    provider_usage_marker,
+    provider_usage_since,
+    session_usage,
 )
 from hermes_runner.adapters.process import run_worker
 
@@ -47,25 +51,7 @@ def failure_signature(tool_output: str) -> str | None:
 
 def session_api_calls(profile: str, session_id: str | None) -> int | None:
     """Hermes' live API-call count for a session, read from its own state.db; None if unreadable."""
-    if not session_id:
-        return None
-    home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes").expanduser()
-    db = (
-        home / "state.db"
-        if profile in ("", "default")
-        else home / "profiles" / profile / "state.db"
-    )
-    try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
-        try:
-            row = conn.execute(
-                "SELECT api_call_count FROM sessions WHERE id = ?", (session_id,)
-            ).fetchone()
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return None
-    return int(row[0]) if row and row[0] is not None else None
+    return session_usage(profile, session_id).get("api_calls")
 
 
 class HermesAdapter:
@@ -119,6 +105,22 @@ class HermesAdapter:
         repeats = 0
         stall = ""
         tool_uses = 0
+        remaining = cfg.remaining_tokens
+        previous_session_id = session_id
+        marker = provider_usage_marker(cfg.profile)
+        start_tokens = None
+        if remaining is not None:
+            if session_id is None:
+                start_tokens = 0
+            else:
+                start = usage_fields(session_usage(cfg.profile, session_id))
+                if start["token_usage_known"]:
+                    start_tokens = start["total_tokens"]
+
+        def on_stderr(line: str) -> None:
+            nonlocal session_id
+            if line.startswith(("Session:", "session_id:")):
+                session_id = line.partition(":")[2].strip() or session_id
 
         def on_stdout(raw_line: str) -> None:
             nonlocal session_id, stream_tokens, result_error, reported_exit
@@ -176,36 +178,65 @@ class HermesAdapter:
             return used > turn_cap
 
         def stop_reason() -> str | None:
+            if remaining is not None:
+                observed = provider_usage_since(
+                    cfg.profile, marker, session_id, previous_session_id
+                )
+                if observed is not None and observed["total_tokens"] >= remaining:
+                    return f"Issue token budget exhausted ({remaining:,} tokens remaining at start)"
+            if remaining is not None and start_tokens is not None:
+                live = usage_fields(session_usage(cfg.profile, session_id))
+                stream = usage_fields({"tokens": stream_tokens})
+                used = max(live["total_tokens"], stream["total_tokens"]) - start_tokens
+                if used >= remaining:
+                    return f"Issue token budget exhausted ({remaining:,} tokens remaining at start)"
             if capped():
                 return f"Turn budget exhausted ({turn_cap}/{turn_cap})"
             return stall or (scope_error() if scope_error else None)
 
         try:
             completed, stopped = run_worker(
-                cmd, replace(cfg, scope_error=stop_reason), on_stdout=on_stdout, popen=self._popen
+                cmd,
+                replace(cfg, scope_error=stop_reason),
+                on_stdout=on_stdout,
+                on_stderr=on_stderr,
+                popen=self._popen,
             )
         except OSError as exc:
             return RunResult(ok=False, exit_code=127, error=str(exc))
 
         rc = completed.returncode or reported_exit or 0
         output = "\n".join(output_chunks).strip()
-        for line in completed.stderr.splitlines():
-            if line.startswith(("Session:", "session_id:")):
-                session_id = line.partition(":")[2].strip() or session_id
         stderr = "\n".join(
             ln
             for ln in completed.stderr.splitlines()
             if ln.strip() and not ln.strip().startswith(("Session:", "session_id:"))
         )
+        if stopped and session_id and not interrupt_session(cfg.profile, session_id):
+            stopped += f". Gateway stop unconfirmed for session {session_id}"
         report = read_usage_report(cfg.usage_file)
-        uncached, total, reqs = usage_counts({**report, "tokens": stream_tokens})
+        usage = usage_fields({**report, "tokens": stream_tokens or report.get("tokens")})
+        if not usage["token_usage_known"] or stopped:
+            live = usage_fields(session_usage(cfg.profile, session_id))
+            if live["token_usage_known"] and live["total_tokens"] >= usage["total_tokens"]:
+                usage = live
+            elif usage["requests"] is None:
+                usage["requests"] = live["requests"]
         rate_limited = (
             not stopped and rc != 0 and looks_rate_limited(f"{result_error}\n{stderr}\n{output}")
         )
-        # Hermes' result event omits turn_exit_reason, so a max_iterations stop looks like a bare
-        # exit 1; the usage file's API-call count is the only signal (run 17: 35/35).
+        # Older usage reports omit the exit reason. Only a fresh launch has a noncumulative
+        # request count that can be used as a fallback.
         exhausted = ""
-        if rc and cfg.max_turns and reqs >= cfg.max_turns:
+        reqs = usage["requests"] or 0
+        exit_reason = str(report.get("turn_exit_reason") or "")
+        hit_turn_limit = exit_reason.startswith("max_iterations_reached") or (
+            not exit_reason
+            and previous_session_id is None
+            and cfg.max_turns
+            and reqs >= cfg.max_turns
+        )
+        if rc and hit_turn_limit:
             exhausted = f"Turn budget exhausted ({reqs}/{cfg.max_turns})"
             if output:
                 exhausted += f". Worker summary: {output[-500:]}"
@@ -215,15 +246,22 @@ class HermesAdapter:
             exit_code=rc,
             session_id=session_id,
             output=output,
-            uncached_tokens=uncached,
-            total_tokens=total,
-            requests=reqs,
             rate_limited=rate_limited,
             timed_out=bool(stopped and rc == 124),
-            turns_exhausted=bool(exhausted) or capped(),
+            turns_exhausted=(
+                (not stopped and bool(exhausted))
+                or (stopped.startswith("Turn budget exhausted") and "unconfirmed" not in stopped)
+            ),
             error=error if rc else "",
             provider=str(report.get("provider") or ""),
             model=str(report.get("model") or ""),
+            provider_usage=provider_usage_since(
+                cfg.profile,
+                marker,
+                session_id,
+                previous_session_id,
+            ),
+            **usage,
         )
 
     def run_once(self, cfg: AdapterRunConfig) -> RunResult:

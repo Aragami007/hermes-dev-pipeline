@@ -18,6 +18,14 @@ def test_truncate_tail_keeps_last_n_lines() -> None:
     assert "line-69" not in tail
 
 
+def test_truncate_tail_caps_long_lines_and_keeps_failure_names() -> None:
+    output = "FAILED tests/test_thing.py::test_rule - why\n" + ("x" * 8_000) + "\nlast detail"
+    excerpt = truncate_tail(output)
+    assert len(excerpt) == 6_000
+    assert excerpt.startswith("Failing tests: tests/test_thing.py::test_rule\n")
+    assert excerpt.endswith("last detail")
+
+
 def test_run_gates_runs_auto_fix_before_checks_using_shell_false(tmp_path: Path) -> None:
     calls: list[tuple[list[str], bool]] = []
 

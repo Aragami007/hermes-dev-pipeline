@@ -69,6 +69,10 @@ CREATE TABLE IF NOT EXISTS runs (
     error TEXT NOT NULL DEFAULT '',
     session_uncached INTEGER,
     session_total INTEGER,
+    session_requests INTEGER,
+    session_cache_read INTEGER,
+    session_cache_write INTEGER,
+    session_output INTEGER,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -100,11 +104,15 @@ CREATE TABLE IF NOT EXISTS usage_ledger (
     is_free INTEGER NOT NULL DEFAULT 0,
     ts REAL NOT NULL,
     stage TEXT NOT NULL DEFAULT 'hermes_implement',
-    uncached_known INTEGER NOT NULL DEFAULT 1
+    uncached_known INTEGER NOT NULL DEFAULT 1,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    output_tokens INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_usage_provider_ts ON usage_ledger(provider, ts);
 CREATE INDEX IF NOT EXISTS idx_usage_repo_risk ON usage_ledger(repo, risk_tier);
+CREATE INDEX IF NOT EXISTS idx_usage_repo_issue ON usage_ledger(repo, issue_number);
 
 CREATE TABLE IF NOT EXISTS main_health_cache (
     repo TEXT NOT NULL,
@@ -150,6 +158,10 @@ _RUN_UPDATABLE_COLS = frozenset(
         "session_id",
         "session_uncached",
         "session_total",
+        "session_requests",
+        "session_cache_read",
+        "session_cache_write",
+        "session_output",
         "pid",
         "attempt_count",
         "worktree_path",
@@ -182,12 +194,22 @@ class StateStore:
             for name, definition in (
                 ("stage", "TEXT NOT NULL DEFAULT 'hermes_implement'"),
                 ("uncached_known", "INTEGER NOT NULL DEFAULT 1"),
+                ("cache_read_tokens", "INTEGER"),
+                ("cache_write_tokens", "INTEGER"),
+                ("output_tokens", "INTEGER"),
             ):
                 if name not in columns:
                     self._conn.execute(f"ALTER TABLE usage_ledger ADD COLUMN {name} {definition}")
             run_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(runs)")}
             # The worker session's last reported running totals (Hermes `--resume` reports them).
-            for name in ("session_uncached", "session_total"):
+            for name in (
+                "session_uncached",
+                "session_total",
+                "session_requests",
+                "session_cache_read",
+                "session_cache_write",
+                "session_output",
+            ):
                 if name not in run_columns:
                     self._conn.execute(f"ALTER TABLE runs ADD COLUMN {name} INTEGER")
 
@@ -366,30 +388,65 @@ class StateStore:
         is_free: bool = False,
         ts: float | None = None,
         stage: str = "hermes_implement",
+        cache_read_tokens: int | None = None,
+        cache_write_tokens: int | None = None,
+        output_tokens: int | None = None,
+        run_id: int | None = None,
+        session_totals: dict[str, int | None] | None = None,
     ) -> None:
-        self._conn.execute(
-            """
-            INSERT INTO usage_ledger (
-                provider, model, repo, issue_number, risk_tier,
-                uncached_tokens, total_tokens, requests, is_free, ts, stage, uncached_known
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                provider,
-                model,
-                repo,
-                issue_number,
-                risk_tier,
-                int(uncached_tokens or 0),
-                int(total_tokens),
-                int(requests),
-                1 if is_free else 0,
-                ts if ts is not None else time.time(),
-                stage,
-                int(uncached_tokens is not None),
-            ),
-        )
-        self._conn.commit()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO usage_ledger (
+                    provider, model, repo, issue_number, risk_tier,
+                    uncached_tokens, total_tokens, requests, is_free, ts, stage, uncached_known,
+                    cache_read_tokens, cache_write_tokens, output_tokens
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    provider,
+                    model,
+                    repo,
+                    issue_number,
+                    risk_tier,
+                    int(uncached_tokens or 0),
+                    int(total_tokens),
+                    int(requests),
+                    int(is_free),
+                    ts if ts is not None else time.time(),
+                    stage,
+                    int(uncached_tokens is not None),
+                    cache_read_tokens,
+                    cache_write_tokens,
+                    output_tokens,
+                ),
+            )
+            if run_id is not None and session_totals is not None:
+                self._conn.execute(
+                    """
+                    UPDATE runs SET session_uncached = ?, session_total = ?, session_requests = ?,
+                                    session_cache_read = ?, session_cache_write = ?,
+                                    session_output = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        session_totals["session_uncached"],
+                        session_totals["session_total"],
+                        session_totals["session_requests"],
+                        session_totals["session_cache_read"],
+                        session_totals["session_cache_write"],
+                        session_totals["session_output"],
+                        run_id,
+                    ),
+                )
+
+    def issue_total_tokens(self, repo: str, issue_number: int) -> int:
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(total_tokens), 0) FROM usage_ledger "
+            "WHERE repo = ? AND issue_number = ?",
+            (repo, issue_number),
+        ).fetchone()
+        return int(row[0])
 
     def window_uncached_tokens(
         self,

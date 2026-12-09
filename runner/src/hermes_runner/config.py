@@ -86,6 +86,12 @@ class QuotaConfig:
     safety_reserve_pct: int = 20
     approval_mode: str = "whatsapp-plan"
     providers: dict[str, ProviderQuotaConfig] = field(default_factory=dict)
+    max_total_tokens_per_issue: int | None = None
+
+    def __post_init__(self) -> None:
+        limit = self.max_total_tokens_per_issue
+        if limit is not None and (type(limit) is not int or limit <= 0):
+            raise ConfigError("quota.max_total_tokens_per_issue must be a positive integer or null")
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,9 @@ class WorkerConfig:
     review_fix_max_turns: int = 10
     log_tail_lines: int = 80
     custom_command: list[str] = field(default_factory=list)
+    test_fix_max_attempts: int = 2
+    fresh_gate_repairs: bool = False
+    runner_owns_checks: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,7 +157,7 @@ class ReviewConfig:
     chain: list[ReviewEngineSpec] = field(
         default_factory=lambda: [
             ReviewEngineSpec(engine="agy", effort="high"),
-            ReviewEngineSpec(engine="hermes", provider="openai-codex", reasoning="high"),
+            ReviewEngineSpec(engine="hermes", provider="openai-codex"),
         ]
     )
 
@@ -190,7 +199,7 @@ def _default_tiers() -> dict[str, TierConfig]:
         "standard": TierConfig(
             max_turns=25,
             run_budget_seconds=900,
-            review_effort="high",
+            review_effort="medium",
             escalate_from_fast=True,
             chain=[
                 ModelSpec("openrouter", "qwen/qwen3-coder:free", "medium"),
@@ -329,6 +338,7 @@ def _parse_repo_config(data: dict[str, Any]) -> RepoConfig:
         window_hours=int(quota_raw.get("window_hours", 5)),
         safety_reserve_pct=int(quota_raw.get("safety_reserve_pct", 20)),
         approval_mode=str(quota_raw.get("approval_mode", "whatsapp-plan")),
+        max_total_tokens_per_issue=quota_raw.get("max_total_tokens_per_issue"),
         providers=providers,
     )
 
@@ -347,6 +357,9 @@ def _parse_repo_config(data: dict[str, Any]) -> RepoConfig:
         toolsets=[str(t) for t in (worker_raw.get("toolsets") or ["terminal", "file", "search"])],
         skills=[str(s) for s in (worker_raw.get("skills") or ["tdd", "ponytail"])],
         test_fix_max_turns=int(worker_raw.get("test_fix_max_turns", 8)),
+        test_fix_max_attempts=int(worker_raw.get("test_fix_max_attempts", 2)),
+        fresh_gate_repairs=bool(worker_raw.get("fresh_gate_repairs", False)),
+        runner_owns_checks=bool(worker_raw.get("runner_owns_checks", False)),
         review_fix_max_turns=int(worker_raw.get("review_fix_max_turns", 10)),
         log_tail_lines=int(worker_raw.get("log_tail_lines", 80)),
         custom_command=[str(c) for c in (worker_raw.get("custom_command") or [])],

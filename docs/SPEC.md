@@ -15,11 +15,11 @@ Two harmonized components that turn ideas or audit findings into verified Draft 
 |---|---|---|
 | **T1** | **Dedicated `-p issue-runner` Hermes profile:** spawn `hermes -p issue-runner chat` with coding-only toolsets (`-t terminal,file,search`) and a minimal profile `config.yaml` (`external_dirs` containing **only** symlinks to `tdd` + `ponytail`, `mcp_servers: {}`, memory disabled, no `SOUL.md`). Because `-s` preloads on top of `config.yaml`, a dedicated profile prevents ~35 unrelated skills and unused MCP schemas from leaking into every turn. | `hermes-runner` (`executor.py`) + `install.sh` |
 | **T2** | **0-token Python git & GitHub plumbing:** Python performs worktree checkout, `pytest`/`ruff` gates, `git push`, `gh pr create --draft`, label swaps, and issue comments. Hermes only emits the compact Matt Pocock `pr` sections (`Summary`, `Evidence`, `Merge Danger`) in its final message using a 10-line format in `.hermes/PROMPT.md` (never loading full `pr/SKILL.md`). | `hermes-runner` (`github.py`, `worktree.py`, `executor.py`) + `.hermes/PROMPT.md` |
-| **T3** | **Compact single-call review (`--disable-slash-commands`):** `standard` tickets run **1** `agy -p --disable-slash-commands --effort high --output-format json --json-schema ...` call with a ~35-line unified rubric (Spec + `AGENTS.md` Standards + Ponytail outside-the-diff caller/security/bloat check). `high-risk` tickets run **2** parallel `agy -p` calls (1: Standards+Spec, 2: `ponytail-review` blast-radius/security). Max 1 `--resume` repair pass. | `hermes-runner` (`reviewer.py`) |
-| **T4** | **No double-loading `AGENTS.md` + cache-stable `--query-file`:** Hermes natively discovers `AGENTS.md` from the worktree root. `--query-file` omits `AGENTS.md` and timestamps, ordered strictly **static → dynamic** to maximize prompt-cache hits: (1) `.hermes/PROMPT.md`, (2) `STATE.md`, (3) `git log -n 10 --oneline`, (4) issue body. | `hermes-runner` (`executor.py`) |
+| **T3** | **Compact structured review:** Standard tickets use one unified rubric. High-risk tickets use two independent rubrics for standards and specification, then blast radius and security. Budgeted reviews run sequentially and check remaining tokens before each attempt. Max one review repair pass. | `hermes-runner` (`reviewer.py`) |
+| **T4** | **Cache-stable `--query-file`:** Hermes discovers `AGENTS.md` from the worktree root. The query puts `.hermes/PROMPT.md` first, then a bounded `STATE.md` excerpt, three recent commits, suggested starting files, and the issue. | `hermes-runner` (`executor.py`) |
 | **T5** | **Isolated README diagram generation:** `/bootstrap-repo` delegates `diagram-design` + `export-diagram` (`docs/architecture.html` → `docs/architecture.svg`) to a **fresh subagent / `agy -p` call** (never bloating the active brainstorming thread), with an opt-out for tiny utility repos. | `/bootstrap-repo` (`SKILL.md`) |
 | **T6** | **Low-churn `STATE.md`:** 1:1 workers do not edit `STATE.md` unless a ticket adds/removes a top-level module or seam; routine `STATE.md` refresh is deferred to merge time (clean hook for future auto-align / auto-merge automation). | `AGENTS.md` + `.hermes/PROMPT.md` |
-| **T7** | **Filtered diffs & truncated gate logs:** Exclude lockfiles and generated assets (`':!*.lock' ':!package-lock.json' ':!*.svg' ':!*.png'`) from the `agy -p` review diff (with `--stat` fallback for oversized diffs). Truncate failing `pytest`/`ruff` output to the tail 80 lines (`--tb=short`) before passing into `--resume`. | `hermes-runner` (`executor.py`, `reviewer.py`) |
+| **T7** | **Filtered diffs and gate logs:** Exclude lockfiles and generated assets from review diffs. Use one line of context per hunk for the main review and changed lines for the blast-radius review. Bound failing gate logs by both the configured line limit and 6,000 characters. | `hermes-runner` (`gates.py`, `reviewer.py`) |
 | **T8** | **Tight repair turn caps:** Cap `--resume` repair loops to `--max-turns 8` for test-gate fixes (max 2 attempts) and `--max-turns 10` for review fixes (max 1 attempt), preventing peak-context runaway before escalating to `needs-human`. | `hermes-runner` (`executor.py`, `reviewer.py`) |
 
 ---
@@ -136,7 +136,7 @@ Prevents slamming into provider 5-hour rolling token limits mid-issue by pacing,
 |---|---|---|
 | **W1** | **0-token WhatsApp command interceptor** | Deterministic pre-LLM regex handler matches `^(approve\|replan\|pause\|status)\b` and `^#\d+\s+` directly, invoking `hermes-runner` and replying via `hermes send` at **0 LLM tokens** (no gateway LLM wake-up). |
 | **W2** | **Curated OpenRouter `:free` model rotation + account RPD tracking** | Instead of blindly trying non-coding `:free` models, `.hermes/repo.yaml` defines a ranked shortlist of tool-calling coding `:free` models with per-model 429 cooldowns in SQLite **plus** an account-wide daily request counter (OpenRouter enforces an account-wide RPD cap across all `:free` models, while per-model rotation bypasses upstream RPM 429s). When all `:free` models are cooled down or RPD hits 80%, the router spills cleanly to Copilot Pro → Codex → Gemini. |
-| **W3** | **Tier-scaled review effort** | `fast` tier → `agy -p --effort low` (~6k tok, or skip LLM review for docs/config-only diffs with green lint); `standard` → 1 unified call `high`; `heavy` → 2 parallel calls `high`. |
+| **W3** | **Tier-scaled review effort** | Fast reviews default to low effort, with a skip for docs/config-only diffs after local gates. Standard reviews default to medium effort. Heavy reviews default to high effort. |
 | **W4** | **Ultra-lean git-worktree model handoff (~300 tok)** | When Model A hands off to Model B (429 mid-run or `:free → paid` escalation), **never** `--resume` Model A's raw chat transcript. Keep Model A's worktree edits on disk and start Model B fresh with a deterministic 15-line Python-generated `HANDOFF` block (`reason`, `git diff --stat`, tail-30 gate output, remaining work) — zero wasted history tokens. |
 
 ---
@@ -190,16 +190,16 @@ Location: `runner/` (Python 3.12+, `uv`, CLI entry point `hermes-runner`).
    - Swaps label `ready-for-agent` → `in-progress`.
    - Fetches `origin/<default_branch>` and creates isolated git worktree `.worktrees/issue-<N>` on branch `issue-<N>`.
 4. **1:1 Hermes Implementation:**
-   - Writes `--query-file` ordered **static → dynamic** (`.hermes/PROMPT.md` → `STATE.md` → `git log -n 10 --oneline` → issue body; no `AGENTS.md` duplication, no volatile timestamps).
+   - Writes `--query-file` with the static worker contract first, followed by bounded repo context and the issue.
    - Runs `hermes -p issue-runner chat --oneshot --in <worktree> --query-file <file> -t terminal,file,search -s tdd,ponytail --max-turns <N> --run-budget <S> --yolo --format stream-json` with configured provider/model/reasoning (and fallback provider if primary errors).
 5. **Local Verification Gates (0 tokens):**
    - Runs `gates.test`, `gates.lint`, `gates.format_check` from `.hermes/repo.yaml`.
-   - On failure: passes tail 80 lines of failure output to up to **2** repair turns via `hermes -p issue-runner chat --resume <session_id> --max-turns 8`.
+   - On failure, passes a bounded log excerpt to the worker. New scaffolds default to one attempt of up to four turns.
 6. **Fresh Review (`agy -p`):**
    - Computes filtered `git diff <base>...HEAD -- . ':!*.lock' ':!package-lock.json' ':!*.svg' ':!*.png'`.
    - Routes review tier at 0 tokens from the GitHub risk label (`high-risk` → dual; `standard-risk` or unlabeled → single; falls back to `## Risk tier` in issue body if unlabeled):
-     - `standard-risk`: 1 `agy -p --disable-slash-commands --effort high --output-format json --json-schema ...` call (unified Spec + Standards + Ponytail blast-radius rubric).
-     - `high-risk`: 2 parallel `agy -p` calls (Standards+Spec + Ponytail blast-radius/security).
+     - `standard-risk`: one unified review.
+     - `high-risk`: two independent reviews, sequenced when an issue token budget is enabled.
    - On blocking findings: max **1** repair pass via `hermes -p issue-runner chat --resume <session_id> --max-turns 10`, then re-run local gates.
 7. **Publish or Escalate (0 tokens):**
    - **Success:** Python commits any clean worktree changes if needed, pushes `issue-<N>`, opens a PR, ready for review unless `merge_policy: human-draft` (`Closes #N`, Matt Pocock `Summary / Evidence / Merge Danger` body + gate results + run metadata), removes `in-progress`, posts summary comment, and honors `merge_policy` (`human-review` default).

@@ -44,7 +44,7 @@ def build_handoff(
     # Keep compact (~15 lines total budget while preserving tail errors)
     if len(tail) > 8:
         tail = tail[-8:]
-    gate_section = "\n".join(tail) if tail else "(none)"
+    gate_section = "\n".join(tail)[-1_000:] if tail else "(none)"
     remaining = (
         remaining_work.strip() or "Finish remaining acceptance criteria and make all gates green."
     )

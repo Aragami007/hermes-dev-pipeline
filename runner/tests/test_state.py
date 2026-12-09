@@ -20,6 +20,40 @@ def test_repo_lock_prevents_concurrent_access(tmp_path: Path) -> None:
         pass
 
 
+def test_usage_schema_upgrade_preserves_existing_issue_totals(tmp_path: Path) -> None:
+    db_path = tmp_path / "state.db"
+    state = StateStore(db_path)
+    state.record_usage(
+        provider="openrouter",
+        model="example:free",
+        repo="acme/demo",
+        issue_number=12,
+        risk_tier="standard-risk",
+        uncached_tokens=2,
+        total_tokens=11,
+        requests=1,
+        is_free=True,
+    )
+    state.close()
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("ALTER TABLE usage_ledger DROP COLUMN cache_read_tokens")
+        conn.execute("ALTER TABLE usage_ledger DROP COLUMN cache_write_tokens")
+        conn.execute("ALTER TABLE usage_ledger DROP COLUMN output_tokens")
+        conn.execute("ALTER TABLE runs DROP COLUMN session_requests")
+        conn.execute("ALTER TABLE runs DROP COLUMN session_cache_read")
+        conn.execute("ALTER TABLE runs DROP COLUMN session_cache_write")
+        conn.execute("ALTER TABLE runs DROP COLUMN session_output")
+
+    upgraded = StateStore(db_path)
+    assert upgraded.issue_total_tokens("acme/demo", 12) == 11
+    assert upgraded.daily_free_requests("openrouter") == 1
+    row = upgraded._conn.execute(
+        "SELECT cache_read_tokens, cache_write_tokens, output_tokens FROM usage_ledger"
+    ).fetchone()
+    assert tuple(row) == (None, None, None)
+    upgraded.close()
+
+
 def test_run_and_seven_checkpoints_lifecycle(tmp_path: Path) -> None:
     store = StateStore(tmp_path / "state.db")
     run_id = store.create_run(

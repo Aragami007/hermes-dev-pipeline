@@ -1,0 +1,6 @@
+name: hermes-runner-usage
+version: "1.0.0"
+description: "Record provider usage and route repository file tools to the active issue worktree."
+provides_hooks:
+  - post_auxiliary_call
+  - transform_tool_result
