@@ -488,8 +488,9 @@ def test_hermes_stops_on_live_session_token_budget(
     assert stopped_sessions == [("issue-runner", "sess-1")]
 
 
+@pytest.mark.parametrize("launcher", [True, False])
 def test_gateway_interrupt_waits_for_issued_session_lease_to_clear(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, launcher: bool
 ) -> None:
     root = tmp_path / "hermes"
     profile = root / "profiles" / "issue-runner"
@@ -505,16 +506,24 @@ def test_gateway_interrupt_waits_for_issued_session_lease_to_clear(
     hermes = tmp_path / "bin" / "hermes"
     hermes.parent.mkdir()
     hermes.touch()
-    hermes.with_name("python").touch()
+    # Launcher installs (Hermes 0.23+) run a standalone interpreter with no venv beside `hermes`.
+    python = tmp_path / "tools" / "python3" if launcher else hermes.with_name("python")
+    agent_root = tmp_path / "agent" if launcher else root / "hermes-agent"
+    python.parent.mkdir(exist_ok=True)
+    python.touch()
     monkeypatch.setattr(hermes_gateway.shutil, "which", lambda _: str(hermes))
 
     def stop(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        assert cmd[0] == str(hermes.with_name("python"))
-        assert cmd[-1] == "issue-1"
+        if cmd[1:] == ["--print-runtime-command"]:
+            code = f"import sys; sys.path.insert(0, '{agent_root}'); import hermes_bootstrap"
+            runtime = [str(python), "-I", "-c", code] if launcher else None
+            return subprocess.CompletedProcess(cmd, 0 if launcher else 2, json.dumps(runtime))
+        assert cmd[0] == str(python)
+        assert cmd[-2:] == ["issue-1", str(agent_root)]
         assert kwargs["env"]["HERMES_HOME"] == str(profile)
         assert kwargs["shell"] is False
         with sqlite3.connect(db) as conn:
-            conn.execute("DELETE FROM session_turn_leases WHERE conversation_id = ?", (cmd[-1],))
+            conn.execute("DELETE FROM session_turn_leases WHERE conversation_id = ?", (cmd[-2],))
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(hermes_gateway.subprocess, "run", stop)

@@ -294,6 +294,16 @@ class IssueExecutor:
             )
 
     def _escalate_needs_human(self, run_id: int, issue: Issue, stage: str, reason: str) -> int:
+        if "Gateway draining" in reason:
+            # A gateway draining for an update or restart is transient: return the issue to the
+            # queue instead of parking it for a human. The issue budget still caps repeat work.
+            self.state.update_run(run_id, status="requeued", error=reason)
+            self._sync_progress(run_id, issue, stage, "failed", reason)
+            self.gh.swap_labels(issue.number, add=["ready-for-agent"], remove=["in-progress"])
+            self.gh.post_comment(
+                issue.number, f"hermes-runner requeued this issue at `{stage}`: {reason}"
+            )
+            return run_id
         self.state.update_run(run_id, status="needs_human", error=reason)
         self._sync_progress(run_id, issue, stage, "failed", reason)
         self.gh.swap_labels(issue.number, add=["needs-human"], remove=["in-progress"])

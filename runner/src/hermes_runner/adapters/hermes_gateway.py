@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -14,9 +16,17 @@ from typing import Any
 from hermes_runner.adapters.base import UsageFields, usage_fields
 from hermes_runner.usage_plugin import DATABASE
 
+# Launcher installs run a standalone interpreter with `-I` and put the checkout on sys.path.
+_AGENT_ROOT = re.compile(r"sys\.path\.insert\(0, '([^']+)'\)")
+
 _INTERRUPT = """\
 import asyncio
 import sys
+sys.path.insert(0, sys.argv[2])
+try:
+    import hermes_bootstrap
+except ImportError:
+    pass
 from hermes_cli.gateway_client import connect_gateway
 
 async def stop(session_id):
@@ -139,6 +149,32 @@ def _has_lease(profile: str, session_id: str) -> bool | None:
     return row is not None and row["expires_at"] > time.time()
 
 
+def _hermes_runtime(binary: str) -> tuple[Path, Path] | None:
+    """Return the interpreter and checkout that Hermes itself runs with."""
+    try:
+        done = subprocess.run(
+            [binary, "--print-runtime-command"],
+            shell=False,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        argv = json.loads(done.stdout)
+        python, root = Path(argv[0]), Path(_AGENT_ROOT.search(argv[-1])[1])
+        if python.is_file():
+            return python, root
+    except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, IndexError, KeyError):
+        pass
+    # Older installs: a venv interpreter with Hermes installed into it.
+    candidates = (
+        Path(binary).resolve().with_name("python"),
+        _root() / "hermes-agent" / "venv" / "bin" / "python",
+    )
+    python = next((path for path in candidates if path.is_file()), None)
+    return (python, _root() / "hermes-agent") if python is not None else None
+
+
 def interrupt_session(profile: str, session_id: str) -> bool:
     """Return whether the session has no active turn lease."""
     if _has_lease(profile, session_id) is False:
@@ -146,16 +182,13 @@ def interrupt_session(profile: str, session_id: str) -> bool:
     binary = shutil.which("hermes")
     if binary is None:
         return False
-    candidates = (
-        Path(binary).resolve().with_name("python"),
-        _root() / "hermes-agent" / "venv" / "bin" / "python",
-    )
-    python = next((path for path in candidates if path.is_file()), None)
-    if python is None:
+    runtime = _hermes_runtime(binary)
+    if runtime is None:
         return False
+    python, agent_root = runtime
     try:
         subprocess.run(
-            [str(python), "-I", "-c", _INTERRUPT, session_id],
+            [str(python), "-I", "-c", _INTERRUPT, session_id, str(agent_root)],
             env={**os.environ, "HERMES_HOME": str(_profile_home(profile))},
             shell=False,
             stdout=subprocess.DEVNULL,

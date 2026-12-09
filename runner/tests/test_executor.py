@@ -497,7 +497,11 @@ def test_executor_skips_stale_model_and_falls_through_chain(tmp_path: Path) -> N
 
 
 def _turn_budget_executor(
-    tmp_path: Path, *, writes_code: bool, repair_runs_out: bool = False
+    tmp_path: Path,
+    *,
+    writes_code: bool,
+    repair_runs_out: bool = False,
+    error: str = "Turn budget exhausted (25/25)",
 ) -> tuple[Any, Any, list[int]]:
     repo = _setup_repo(tmp_path)
     store = StateStore(tmp_path / "state.db")
@@ -514,7 +518,7 @@ def _turn_budget_executor(
                 ok=False,
                 exit_code=1,
                 session_id="sess-turns",
-                error="Turn budget exhausted (25/25)",
+                error=error,
                 turns_exhausted=True,
             )
 
@@ -586,6 +590,19 @@ def test_executor_still_escalates_out_of_turns_with_no_changes(tmp_path: Path) -
     assert run is not None and run["status"] == "needs_human"
     assert "Turn budget exhausted" in run["error"]
     assert resume_turns == []
+    store.close()
+
+
+def test_executor_requeues_when_the_gateway_is_draining(tmp_path: Path) -> None:
+    # Benchmark run 28: a Hermes update fenced the gateway and the issue went to a human.
+    ex, store, _ = _turn_budget_executor(
+        tmp_path, writes_code=False, error="Gateway draining: update_paused"
+    )
+    issue = Issue(32, "Feature", "- [ ] a", ["standard-risk"], "me")
+    run = store.get_run(ex.run_issue(issue))
+    assert run is not None and run["status"] == "requeued"
+    assert (32, ["ready-for-agent"], ["in-progress"]) in ex.gh.swaps
+    assert not any("needs-human" in add for _, add, _ in ex.gh.swaps)
     store.close()
 
 

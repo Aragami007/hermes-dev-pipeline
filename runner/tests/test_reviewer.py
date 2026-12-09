@@ -213,6 +213,42 @@ def test_review_attempt_uses_shared_budget_before_next_attempt(tmp_path: Path, v
     assert calls == ["agy"]
 
 
+@pytest.mark.parametrize("second_ok", [True, False])
+def test_budgeted_review_keeps_engine_error_and_falls_through(
+    tmp_path: Path, second_ok: bool
+) -> None:
+    repo = _make_git_repo(tmp_path)
+    (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
+    config = RepoConfig(
+        repo="acme/demo",
+        models=ModelsConfig(
+            review=ReviewConfig(
+                chain=[ReviewEngineSpec(engine="claude"), ReviewEngineSpec(engine="agy")]
+            )
+        ),
+    )
+    issue = Issue(1, "Change", "Change app.py", ["standard-risk"], "me")
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == "claude" or not second_ok:
+            return subprocess.CompletedProcess(cmd, 1, "", "Gateway draining: update_paused")
+        report = {
+            "result": {"verdict": "PASS", "findings": []},
+            "usage": {"input_tokens": 90, "output_tokens": 10},
+        }
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(report), "")
+
+    result = Reviewer(config, runner=fake_run).review(
+        repo, "main", issue, remaining_tokens=lambda: 1_000
+    )
+    if second_ok:
+        assert (result.verdict, result.engine_used) == ("PASS", "agy")
+    else:
+        assert result.verdict == "ESCALATE"
+        assert "claude unavailable: Gateway draining: update_paused" in result.escalate_reason
+        assert "did not report review token usage" not in result.escalate_reason
+
+
 def test_hermes_review_gets_schema_and_valid_json_survives_nonzero_exit(tmp_path: Path) -> None:
     repo = _make_git_repo(tmp_path)
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
