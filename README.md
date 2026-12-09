@@ -128,6 +128,7 @@ hermes-runner watch
 | [`docs/adr/0001-architecture.md`](docs/adr/0001-architecture.md) | Architecture Decision Record |
 | [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | Implementation roadmap |
 | [`STATE.md`](STATE.md) | Current status, pilot fixes, and known gaps |
+| [`docs/NEEDS_HUMAN.md`](docs/NEEDS_HUMAN.md) | What to do for every `needs-human` and `awaiting-human` case |
 | [`docs/final-architecture.html`](docs/final-architecture.html) | Current architecture diagram |
 | [`docs/detailed-architecture.html`](docs/detailed-architecture.html), [`docs/user-journey.html`](docs/user-journey.html) | Original design diagrams (pre-pilot; some details, such as draft PRs, are out of date) |
 
