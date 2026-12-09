@@ -1,36 +1,35 @@
-# Paired `/bootstrap-repo` & `hermes-runner`
+# `/bootstrap-repo` + `hermes-runner`
 
-A portable, Python-first agentic coding stack that turns specs or audit findings into verified, ready-for-review PRs with minimal token burn:
+A portable, Python-first agentic coding stack that turns a spec into GitHub
+issues, and GitHub issues into tested, reviewed PRs that are **ready for review**.
+A human always merges.
 
-1. **`/bootstrap-repo` (`skills/bootstrap-repo/`)** — 0-token template scaffolder that converts a spec or planning thread into an agent-ready GitHub repository (`AGENTS.md`, `STATE.md`, `.hermes/repo.yaml`, `.hermes/PROMPT.md`, issue template, 7 labels, architecture diagram, and `repos.yaml` registration).
-2. **`hermes-runner` (`runner/`)** — zero-token local GitHub issue orchestrator (`systemd --user` on Linux / `launchd` on macOS) with isolated 1:1 worker sessions, combined-pool 5-hour quota pacing, pluggable `RunnerAdapter`s, M2M JSON reviews, and AFK WhatsApp + GitHub Mobile control.
+| Component | Where | What it does |
+|---|---|---|
+| **`/bootstrap-repo`** | [`skills/bootstrap-repo/`](skills/bootstrap-repo/) | Zero-token scaffolder that turns a spec into an agent-ready repo: `AGENTS.md`, `STATE.md`, `.hermes/repo.yaml`, `.hermes/PROMPT.md`, issue template, 7 labels, architecture diagram, `repos.yaml` registration. |
+| **`hermes-runner`** | [`runner/`](runner/) | Zero-token local issue orchestrator (`systemd --user` / `launchd`). It claims issues into isolated worktrees, runs one worker session per issue, gates and reviews the result, and opens the PR. |
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  Spec["docs/SPEC.md"] --> Bootstrap["/bootstrap-repo (scaffold.py)"]
-  Bootstrap --> Repo["Agent-Ready Repo + 7 Labels"]
-  Repo --> Poll["2m Poller (0 tokens)"]
-  Poll --> Gatekeeper["Gatekeeper + 5h Pacer (SQLite WAL)"]
-  Gatekeeper --> Worker["1:1 Isolated Worktree Worker"]
-  Worker --> Gates["0-Token Auto-Fix & Gates"]
-  Gates --> Review["Fresh M2M JSON Review"]
-  Review --> PR["PR ready for review + AFK Alerts"]
-```
+[![hermes-runner architecture: GitHub issues flow through a local poller and gatekeeper into an isolated worktree, a Hermes worker session implements them, local gates and a fresh review loop repair the work, and a ready-for-review PR goes back to GitHub for a human to merge.](docs/assets/architecture.png)](docs/final-architecture.html)
 
-- Full specification: [docs/SPEC.md](docs/SPEC.md)
-- Architecture Decision Record: [docs/adr/0001-architecture.md](docs/adr/0001-architecture.md)
-- Visual diagrams: [docs/final-architecture.html](docs/final-architecture.html), [docs/detailed-architecture.html](docs/detailed-architecture.html), [docs/user-journey.html](docs/user-journey.html)
+1. **Poll (0 tokens).** A timer polls every 2 minutes. The gatekeeper skips untrusted authors, open `Blocked by: #N` dependencies, and parent specs. The 5-hour pacer checks each provider against its 80% cap in `state.db`.
+2. **Claim.** The issue is labelled `in-progress` and checked out into `.worktrees/issue-N`. The worker gets a handoff of about 300 tokens.
+3. **Implement.** One Hermes worker session (`-p issue-runner`) works through a model chain: Codex, OpenRouter `:free`, or Copilot, depending on the tier (`fast` / `standard` / `heavy`).
+4. **Gate and repair.** `ruff` and `pytest` run locally at 0 tokens. On failure the worker resumes for up to 8 repair turns, then escalates to the next model.
+5. **Review.** A fresh session returns an M2M JSON verdict. Blocking findings go back to the worker.
+6. **Publish.** A secret-guarded push opens the PR ready for review, and a notification goes out (`hermes send` → Discord or WhatsApp). If the worker needs a decision it pauses as `awaiting-human` until you reply.
 
-## Key Properties
+The interactive version is [`docs/final-architecture.html`](docs/final-architecture.html).
 
-- **Single runtime pip dependency:** `pyyaml` only; Python 3.12+ stdlib (`sqlite3`, `fcntl`, `subprocess`, `json`, `re`, `pathlib`) for everything else.
-- **0-token mechanical plumbing:** polling, `Blocked by` resolution, worktrees, `auto_fix` (`ruff format`/`--fix`), test/lint gates, PR creation (ready for review by default; a human merges), WhatsApp/GitHub templates, and pre-LLM command parsing all run in deterministic Python.
-- **Free-first 5-hour combined-pool pacer:** routes `fast`/`standard`/`heavy` tiers across OpenRouter `:free` (1,000 req/day), Copilot Pro, OpenAI Codex, Antigravity Gemini, and Claude while honoring per-provider 80% 5-hour caps and ~300-token git-worktree handoffs.
-- **Pluggable `RunnerAdapter`s:** supports `hermes` (default), `agy`, `codex`, `claude`, and `custom` via `worker.engine` in `.hermes/repo.yaml`.
-- **Tamper-proof & secure:** `gates.*` and `security.*` are always read from `origin/<default_branch>`, all subprocesses run with `shell=False`, untrusted authors are ignored at 0 tokens, and pre-push checks block secret files and default-branch pushes.
-- **AFK observability & two-way relay:** live terminal checkpoint UI (`hermes-runner watch`), one edited GitHub Mobile progress comment, WhatsApp stage alerts (`hermes send`), and 0-token `---DECISION_NEEDED---` pauses resumed via `#N 1` or `/decide 1`.
+## Key properties
+
+- **One runtime dependency.** `pyyaml` only; everything else is the Python 3.12+ stdlib (`sqlite3`, `fcntl`, `subprocess`, `json`, `re`, `pathlib`).
+- **Zero-token plumbing.** Polling, dependency resolution, worktrees, `auto_fix`, test and lint gates, PR creation, notification templates, and pre-LLM command parsing are deterministic Python.
+- **Free-first quota pacing.** Tiers route across OpenRouter `:free` (1,000 requests/day), Copilot, OpenAI Codex, Antigravity Gemini, and Claude, each held under 80% of its 5-hour window.
+- **Pluggable adapters.** `hermes` (default), `agy`, `codex`, `claude`, or `custom`, chosen by `worker.engine` in `.hermes/repo.yaml`.
+- **Tamper-proof gates.** `gates.*` and `security.*` are read from `origin/<default_branch>`, never from the worker's worktree. Every subprocess runs with `shell=False`, and pre-push checks block secret files and pushes to the default branch.
+- **Human in the loop, away from keyboard.** A live terminal dashboard (`hermes-runner watch`), one edited GitHub progress comment, stage alerts, and `---DECISION_NEEDED---` pauses you answer with `#N 1` or `/decide 1`.
 
 ## Quickstart
 
@@ -42,9 +41,11 @@ cd Skills
 ./scripts/install.sh --install-service
 ```
 
-This symlinks `skills/bootstrap-repo` and `skills/hermes-auto-issue`, installs the `hermes-runner` CLI via `uv`, creates the isolated `-p issue-runner` Hermes profile (with only `tdd` + `ponytail` symlinks), and enables the 2-minute poller (`systemd --user` on Linux, `launchd` on macOS).
+This symlinks `skills/bootstrap-repo` and `skills/hermes-auto-issue`, installs the
+`hermes-runner` CLI with `uv`, creates the isolated `-p issue-runner` Hermes profile
+(with only the `tdd` and `ponytail` skills), and enables the 2-minute poller.
 
-### 2. Verify your environment
+### 2. Check your environment
 
 ```bash
 hermes-runner doctor
@@ -52,7 +53,7 @@ hermes-runner doctor
 
 ### 3. Bootstrap a repository
 
-From a project containing `docs/SPEC.md` (or after brainstorming), invoke `/bootstrap-repo` — or call the 0-token scaffolder directly:
+From a project that has `docs/SPEC.md`, invoke `/bootstrap-repo`, or call the scaffolder directly:
 
 ```bash
 python3 skills/bootstrap-repo/scripts/scaffold.py \
@@ -70,50 +71,60 @@ python3 skills/bootstrap-repo/scripts/scaffold.py \
   }'
 ```
 
-Use `--no-github` for local-only bootstrapping, `--with-claude-pointer` to add a 1-line `CLAUDE.md` pointer, or `--editorial-diagram` to emit a compact graph digest for an isolated `diagram-design` subagent.
+| Flag | Effect |
+|---|---|
+| `--no-github` | Bootstrap locally only |
+| `--with-claude-pointer` | Add a one-line `CLAUDE.md` pointer |
+| `--editorial-diagram` | Emit a graph digest for a `diagram-design` subagent |
 
 ### 4. Ticket, plan, and watch
 
-1. Start a fresh session and run `/to-tickets docs/SPEC.md` to create `ready-for-agent` issues.
-2. Preview or propose the 5-hour schedule:
-   ```bash
-   hermes-runner plan --propose
-   hermes-runner approve my-project
-   ```
-3. Monitor live progress:
-   ```bash
-   hermes-runner watch
-   ```
+```bash
+# In a fresh session: create ready-for-agent issues from the spec
+/to-tickets docs/SPEC.md
 
-## CLI Reference
+# Preview the 5-hour schedule, then approve it
+hermes-runner plan --propose
+hermes-runner approve my-project
+
+# Follow progress live
+hermes-runner watch
+```
+
+## CLI reference
 
 | Command | Purpose |
 |---|---|
-| `hermes-runner poll` | Single poll pass across registered repos (invoked by timer) |
-| `hermes-runner run-issue <repo> <issue>` | Run a single issue with live checkpoint output |
-| `hermes-runner plan [repo] [--propose]` | Compute 5-hour combined-pool forecast (`--propose` sends to WhatsApp) |
-| `hermes-runner approve <repo>` | Approve pending plan so polling begins dispatching |
-| `hermes-runner watch [repo]` | Live ANSI terminal checkpoint dashboard |
-| `hermes-runner decide <repo> <issue> <choice>` | Resume a paused `awaiting-human` session with chosen option |
-| `hermes-runner status` | One-shot snapshot of progress, active workers, and blocked issues |
-| `hermes-runner doctor` | Verify CLIs, auth, `-p issue-runner` profile, and YAML configs |
+| `hermes-runner poll` | One poll pass across registered repos (run by the timer) |
+| `hermes-runner run-issue <repo> <issue>` | Run one issue with live checkpoint output |
+| `hermes-runner plan [repo] [--propose]` | 5-hour combined-pool forecast (`--propose` sends it as a notification) |
+| `hermes-runner approve <repo>` | Approve the pending plan so polling starts dispatching |
+| `hermes-runner watch [repo]` | Live terminal checkpoint dashboard |
+| `hermes-runner decide <repo> <issue> <choice>` | Resume an `awaiting-human` session with your choice |
+| `hermes-runner status` | Snapshot of progress, active workers, and blocked issues |
+| `hermes-runner push <repo> <issue>` | Commit, secret-check, and push a worktree, then open its PR |
+| `hermes-runner command <text>` | Zero-token handler for chat commands such as `#N 1` |
+| `hermes-runner doctor` | Check CLIs, auth, the `-p issue-runner` profile, and YAML configs |
 
-### Tune an existing Hermes installation
+## Operating notes
 
-Run `bash scripts/install.sh --tune-live` on the Hermes host. This applies tighter
-limits to the default profile, keeps messaging credentials on that profile, and
-sets the issue worker's server-side wrap-up budget. Start a fresh Discord chat
-with `/new` to pick up the new session defaults. Use `hermes-runner status` or
-`hermes-runner watch` for routine progress checks.
+- **Merge policy.** `merge_policy: human-review` (the default) opens PRs ready for review. Set `human-draft` in `.hermes/repo.yaml` to open drafts instead. The runner never merges.
+- **Tuning a live Hermes install.** Run `bash scripts/install.sh --tune-live` on the Hermes host. It tightens the default profile's limits, keeps messaging credentials on that profile, and sets the issue worker's wrap-up budget. Start a fresh Discord chat with `/new` to pick up the new defaults.
+- **Stopping a run.** The runner enforces its own subprocess deadline, but on a shared gateway, ending the local Hermes client can leave an admitted turn running. If that turn stays active, interrupt the session from Hermes before retrying the issue.
+- **Quota accounting.** The pacer includes default-profile Codex usage when the profiles share OAuth credentials and the usage record falls inside the rolling window.
 
-The runner enforces the configured subprocess deadline independently. On a
-shared gateway, ending a local Hermes client can leave an already admitted
-turn running on the gateway. If that turn remains active, interrupt that
-session from Hermes before retrying the issue. The quota calculation includes
-default-profile Codex usage when the profiles share OAuth credentials and
-the usage record falls entirely within the rolling window.
+## Documentation
 
-## Development & Verification
+| Doc | Contents |
+|---|---|
+| [`docs/SPEC.md`](docs/SPEC.md) | Full specification and invariants |
+| [`docs/adr/0001-architecture.md`](docs/adr/0001-architecture.md) | Architecture Decision Record |
+| [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | Implementation roadmap |
+| [`STATE.md`](STATE.md) | Current status, pilot fixes, and known gaps |
+| [`docs/final-architecture.html`](docs/final-architecture.html) | Current architecture diagram |
+| [`docs/detailed-architecture.html`](docs/detailed-architecture.html), [`docs/user-journey.html`](docs/user-journey.html) | Original design diagrams (pre-pilot; some details, such as draft PRs, are out of date) |
+
+## Development
 
 ```bash
 uv run ruff format runner/ skills/

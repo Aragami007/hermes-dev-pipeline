@@ -73,5 +73,5 @@ def test_mobile_notifications_are_clean_and_strip_clutter() -> None:
         "P02 — Add fail-closed exact-source selection",
         "https://github.com/Aragami007/ask-swift/pull/35",
     )
-    assert "🚀 **ask-swift #28** · Draft PR ready" in pr_msg
+    assert "🚀 **ask-swift #28** · PR ready for review" in pr_msg
     assert "https://github.com/Aragami007/ask-swift/pull/35" in pr_msg

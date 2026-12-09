@@ -382,7 +382,7 @@ def _push_worktree_for_repo(
     cfg: RepoConfig,
     issue_num: int,
 ) -> tuple[bool, str]:
-    """Commit, secret-check, push `issue-<N>` worktree, and open Draft PR at 0 tokens."""
+    """Commit, secret-check, push `issue-<N>` worktree, and open a PR at 0 tokens."""
     wt_mgr = WorktreeManager(repo_path, cfg.default_branch)
     wt_path = wt_mgr.worktree_path(issue_num)
     if not wt_path.exists():
@@ -578,7 +578,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_status.set_defaults(func=_cmd_status)
 
     p_push = sub.add_parser(
-        "push", help="0-token worktree commit, secret-guarded push, and Draft PR creation"
+        "push", help="0-token worktree commit, secret-guarded push, and PR creation"
     )
     p_push.add_argument("repo")
     p_push.add_argument("issue_number", type=int)

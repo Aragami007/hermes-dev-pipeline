@@ -594,7 +594,7 @@ class IssueExecutor:
             detail = rev_res.skipped_reason or f"PASS ({rev_res.engine_used})"
             self._sync_progress(run_id, issue, "fresh_review", "done", detail)
 
-        # Stage 6: Publish Draft PR (X4, M2)
+        # Stage 6: Publish PR (X4, M2)
         self._sync_progress(run_id, issue, "publish_pr", "active", f"pushing {branch}")
         self.worktrees.commit_if_dirty(worktree, f"Address review for #{issue.number}")
         try:
@@ -632,7 +632,7 @@ class IssueExecutor:
         return run_id
 
     def run_issue(self, issue: Issue, *, overrides: dict[int, str] | None = None) -> int:
-        """Run a full 1:1 isolated issue session from claim through Draft PR (O1, S5)."""
+        """Run a full 1:1 isolated issue session from claim through PR (O1, S5)."""
         tier, risk_tier = classify_issue(issue, overrides=overrides)
         estimated = estimate_issue_tokens(issue, risk_tier, self.state, self.config.repo)
         decision = self.router.select_model(tier, estimated, risk_tier=risk_tier)

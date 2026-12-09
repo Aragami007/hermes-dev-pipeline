@@ -1,4 +1,4 @@
-"""0-token deterministic message, GitHub comment, and Draft PR body templates (Z2, M2, D2, O3)."""
+"""0-token deterministic message, GitHub comment, and PR body templates (Z2, M2, D2, O3)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ _STAGE_LABELS: dict[str, tuple[str, str]] = {
     "hermes_implement": ("3/7", "Implementation"),
     "local_gates": ("4/7", "Test & lint gates"),
     "fresh_review": ("5/7", "Fresh review"),
-    "publish_pr": ("6/7", "Draft PR"),
+    "publish_pr": ("6/7", "Open PR"),
     "finalize": ("7/7", "Finalized"),
 }
 _STATUS_ICONS: dict[str, str] = {
@@ -195,7 +195,8 @@ def format_decision_prompt(
 
 def format_pr_opened(repo: str, issue_number: int, title: str, pr_url: str) -> str:
     full_title = " ".join(title.split())
-    return f"🚀 **{_short_repo(repo)} #{issue_number}** · Draft PR ready\n{full_title}\n{pr_url}"
+    head = f"🚀 **{_short_repo(repo)} #{issue_number}** · PR ready for review"
+    return f"{head}\n{full_title}\n{pr_url}"
 
 
 def format_needs_human(repo: str, issue_number: int, title: str, reason: str) -> str:
@@ -241,7 +242,7 @@ def format_github_progress_comment(
         tail = f" — {detail}" if detail else ""
         lines.append(f"- {mark} `{stage}`{tail}")
     if run_meta.get("pr_url"):
-        lines.append(f"\n**Draft PR:** {run_meta['pr_url']}")
+        lines.append(f"\n**PR:** {run_meta['pr_url']}")
     if run_meta.get("error"):
         lines.append(f"\n**Error:** {run_meta['error']}")
     return "\n".join(lines)
@@ -254,7 +255,7 @@ def format_pr_body(
     review_verdict: str,
     model_info: str,
 ) -> str:
-    """Assemble final Draft PR body at 0 tokens from worker ---PR_SUMMARY--- + metadata (M2, Z2)."""
+    """Assemble final PR body at 0 tokens from worker ---PR_SUMMARY--- + metadata (M2, Z2)."""
     summary_block = (
         pr_summary.strip()
         if pr_summary and pr_summary.strip()

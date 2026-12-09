@@ -3,320 +3,151 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Paired Agentic Workflow — Final Architecture</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <title>hermes-runner · Architecture</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-    /* ── Minimal Dark Editorial Tokens (style-guide.md) ─────────── */
-    :root {
-      --color-paper:       #2d3142;
-      --color-paper-2:     #393e53;
-      --color-ink:         #f5f5f5;
-      --color-muted:       #bfc0c0;
-      --color-soft:        #949eb2;
-      --color-rule:        rgba(245,245,245,0.12);
-      --color-accent:      #f08a59;
-      --color-accent-tint: rgba(240,138,89,0.10);
-      --color-link:        #739fdf;
-      --font-sans:   'Geist', system-ui, sans-serif;
-      --font-serif:  'Instrument Serif', 'Noto Serif', 'Times New Roman', serif;
-      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
-    }
-
-    body {
-      font-family: var(--font-sans);
-      background: var(--color-paper);
-      min-height: 100vh;
-      padding: 2.25rem 2rem;
-      color: var(--color-ink);
-    }
-
-    .container { max-width: 1280px; margin: 0 auto; }
-
-    .header { margin-bottom: 1.5rem; }
-
-    .header-eyebrow {
-      font-family: var(--font-mono);
-      font-size: 0.66rem;
-      font-weight: 500;
-      letter-spacing: 0.18em;
-      text-transform: uppercase;
-      color: var(--color-muted);
-      margin-bottom: 0.5rem;
-    }
-
-    h1 {
-      font-family: var(--font-serif);
-      font-size: clamp(1.75rem, 3vw + 0.75rem, 2.3rem);
-      font-weight: 400;
-      letter-spacing: -0.02em;
-      line-height: 1.12;
-      color: var(--color-ink);
-    }
-
-    .diagram-container {
-      background: transparent;
-      border: none;
-      padding: 0;
-      width: 100%;
-      overflow-x: auto;
-    }
-
-    svg { width: 100%; min-width: 1260px; display: block; }
-
-    @media print {
-      .diagram-container { overflow-x: visible; }
-      svg { min-width: 0; }
-    }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f5f5f5; color: #2d3142;
+           min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1320px; width: 100%; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #4f5d75; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    .diagram-container { overflow-x: auto; }
+    svg { width: 100%; min-width: 1280px; display: block; }
   </style>
 </head>
 <body>
-  <div class="container">
-
-    <div class="header">
-      <p class="header-eyebrow">Final Architecture · Free-First 1,000 req/day Pool · 0-Token AFK Dispatch</p>
-      <h1>Paired Skill &amp; Hermes Auto-Issue Stack</h1>
-    </div>
-
+  <div class="frame">
+    <p class="eyebrow">Architecture · hermes-runner · 2026-12-09</p>
+    <h1>From GitHub issue to a reviewed, ready-for-review PR</h1>
     <div class="diagram-container">
-      <svg viewBox="0 0 1260 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="final-architecture-title final-architecture-desc">
-        <title id="final-architecture-title">Paired Skill and Hermes Auto-Issue Stack Final Architecture</title>
-        <desc id="final-architecture-desc">Complete architecture diagram showing planning and /bootstrap-repo, the shared single-source repo contract and GitHub tracker, and the zero-token Hermes Auto-Issue Runner with free-first 1,000 req/day OpenRouter rotation, 5-hour quota pacing, isolated 1:1 Hermes sessions, M2M agy reviews, and two-way WhatsApp and GitHub Mobile control.</desc>
-        <defs>
-          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/>
-          </marker>
-          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#f08a59"/>
-          </marker>
-          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#739fdf"/>
-          </marker>
-        </defs>
-
-        <!-- Background -->
-        <rect width="100%" height="100%" fill="#2d3142"/>
-
-        <!-- ── 3 Flat Zones (drawn before arrows and nodes) ──────── -->
-        <!-- Zone 1: Plan & Bootstrap -->
-        <rect x="24" y="28" width="256" height="432" rx="8"
-              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
-        <rect x="40" y="32" width="144" height="12" rx="2" fill="#2d3142"/>
-        <text x="112" y="41" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.14em">1. PLAN &amp; BOOTSTRAP</text>
-
-        <!-- Zone 2: Shared Contract & Tracker -->
-        <rect x="368" y="28" width="264" height="432" rx="8"
-              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
-        <rect x="384" y="32" width="180" height="12" rx="2" fill="#2d3142"/>
-        <text x="474" y="41" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.14em">2. SHARED REPO CONTRACT</text>
-
-        <!-- Zone 3: Zero-Token Runner & AFK Control -->
-        <rect x="720" y="28" width="516" height="432" rx="8"
-              fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
-        <rect x="736" y="32" width="212" height="12" rx="2" fill="#2d3142"/>
-        <text x="842" y="41" fill="#949eb2" font-size="7" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.14em">3. 0-TOKEN RUNNER &amp; AFK LOOP</text>
-
-        <!-- ── Connectors & Labels (100% orthogonal, drawn before nodes) ── -->
-
-        <!-- 1. Idea & Audit -> /bootstrap-repo -->
-        <line x1="152" y1="168" x2="152" y2="276"
-              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <rect x="160" y="216" width="60" height="12" rx="2" fill="#2d3142"/>
-        <text x="190" y="225" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">SPEC.MD</text>
-
-        <!-- 2a. /bootstrap-repo -> AGENTS.md + STATE.md (port y=300) -->
-        <path d="M 260,300 H 296 Q 304,300 304,292 V 128 Q 304,120 312,120 H 388"
-              fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <rect x="312" y="164" width="52" height="12" rx="2" fill="#2d3142"/>
-        <text x="338" y="173" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">EMIT CTX</text>
-
-        <!-- 2b. /bootstrap-repo -> .hermes/repo.yaml (port y=324) -->
-        <path d="M 260,324 H 320 Q 328,324 328,316 V 268 Q 328,260 336,260 H 388"
-              fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <rect x="332" y="240" width="44" height="12" rx="2" fill="#2d3142"/>
-        <text x="354" y="249" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">CONFIG</text>
-
-        <!-- 2c. /bootstrap-repo -> GitHub Issues + Mobile (port y=348) -->
-        <path d="M 260,348 H 296 Q 304,348 304,356 V 392 Q 304,400 312,400 H 388"
-              fill="none" stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-        <rect x="312" y="380" width="52" height="12" rx="2" fill="#2d3142"/>
-        <text x="338" y="389" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">7 LABELS</text>
-
-        <!-- 3a. AGENTS.md + STATE.md -> 1:1 Hermes Session -->
-        <line x1="612" y1="120" x2="740" y2="120"
-              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <rect x="644" y="98" width="64" height="12" rx="2" fill="#2d3142"/>
-        <text x="676" y="107" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">AUTO-LOAD</text>
-
-        <!-- 3b. .hermes/repo.yaml -> 0-Tok Gate + 5h Pacer (port y=364) -->
-        <path d="M 612,260 H 652 Q 660,260 660,268 V 356 Q 660,364 668,364 H 740"
-              fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <rect x="668" y="298" width="48" height="12" rx="2" fill="#2d3142"/>
-        <text x="692" y="307" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">RULES</text>
-
-        <!-- 3c. GitHub Issues + Mobile -> 0-Tok Gate + 5h Pacer (port y=400, link-blue) -->
-        <line x1="612" y1="400" x2="740" y2="400"
-              stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-        <rect x="648" y="410" width="56" height="12" rx="2" fill="#2d3142"/>
-        <text x="676" y="419" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">POLL 2M</text>
-
-        <!-- 4a. 0-Tok Gate + 5h Pacer -> 1:1 Hermes Session (FOCAL ACCENT PATH) -->
-        <line x1="842" y1="340" x2="842" y2="168"
-              stroke="#f08a59" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
-        <rect x="850" y="248" width="64" height="12" rx="2" fill="#2d3142"/>
-        <text x="882" y="257" fill="#f08a59" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">SPAWN 1:1</text>
-
-        <!-- 4b. 1:1 Hermes Session -> Fresh Review + Fix (port y=104) -->
-        <line x1="944" y1="104" x2="1028" y2="104"
-              stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <rect x="954" y="84" width="64" height="12" rx="2" fill="#2d3142"/>
-        <text x="986" y="93" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">GREEN DIFF</text>
-
-        <!-- 4c. Fresh Review + Fix -> 1:1 Hermes Session (dashed repair loop, port y=140) -->
-        <line x1="1028" y1="140" x2="944" y2="140"
-              stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
-        <rect x="960" y="148" width="52" height="12" rx="2" fill="#2d3142"/>
-        <text x="986" y="157" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">FIX 1X</text>
-
-        <!-- 4d. Fresh Review + Fix -> Draft PR + WhatsApp (link-blue) -->
-        <line x1="1122" y1="168" x2="1122" y2="340"
-              stroke="#739fdf" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-        <rect x="1130" y="248" width="60" height="12" rx="2" fill="#2d3142"/>
-        <text x="1160" y="257" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">DRAFT PR</text>
-
-        <!-- 4e. Draft PR + WhatsApp -> 0-Tok Gate + 5h Pacer (two-way WA approve/decide) -->
-        <line x1="1028" y1="388" x2="944" y2="388"
-              stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
-        <rect x="952" y="364" width="68" height="12" rx="2" fill="#2d3142"/>
-        <text x="986" y="373" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">WA DECIDE</text>
-
-        <!-- 4f. Draft PR + WhatsApp -> GitHub Issues + Mobile (bottom return highway) -->
-        <path d="M 1122,436 V 488 Q 1122,496 1114,496 H 508 Q 500,496 500,488 V 448"
-              fill="none" stroke="#739fdf" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
-        <rect x="764" y="476" width="96" height="12" rx="2" fill="#2d3142"/>
-        <text x="812" y="485" fill="#949eb2" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace"
-              text-anchor="middle" letter-spacing="0.06em">MERGE -> NEXT</text>
-
-        <!-- ── Nodes (9 total, 4px grid, 2-line clear sublabels) ──── -->
-
-        <!-- Node 1: Idea & Audit -->
-        <rect x="44" y="72" width="216" height="96" rx="6" fill="#2d3142"/>
-        <rect x="44" y="72" width="216" height="96" rx="6" fill="rgba(191,192,192,0.10)" stroke="#949eb2" stroke-width="1"/>
-        <rect x="52" y="78" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.45)" stroke-width="0.8"/>
-        <text x="70" y="87" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">INPUT</text>
-        <text x="152" y="114" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Idea &amp; Repo Audit</text>
-        <text x="152" y="132" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">grill-me · to-spec · audit</text>
-        <text x="152" y="148" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">writes docs/SPEC.md</text>
-
-        <!-- Node 2: /bootstrap-repo (FOCAL #1) -->
-        <rect x="44" y="276" width="216" height="96" rx="6" fill="#2d3142"/>
-        <rect x="44" y="276" width="216" height="96" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.4"/>
-        <rect x="52" y="282" width="36" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
-        <text x="70" y="291" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SKILL</text>
-        <text x="152" y="318" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">/bootstrap-repo</text>
-        <text x="152" y="336" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">repo · 7 labels · README SVG</text>
-        <text x="152" y="352" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">auto-registers repos.yaml</text>
-
-        <!-- Node 3: AGENTS.md + STATE.md -->
-        <rect x="388" y="72" width="224" height="96" rx="6" fill="#2d3142"/>
-        <rect x="388" y="72" width="224" height="96" rx="6" fill="rgba(245,245,245,0.04)" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
-        <rect x="396" y="78" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
-        <text x="414" y="87" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DOCS</text>
-        <text x="500" y="114" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AGENTS.md + STATE.md</text>
-        <text x="500" y="132" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">single-source · auto-loaded</text>
-        <text x="500" y="148" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">.hermes/PROMPT.md (headless)</text>
-
-        <!-- Node 4: .hermes/repo.yaml -->
-        <rect x="388" y="212" width="224" height="96" rx="6" fill="#2d3142"/>
-        <rect x="388" y="212" width="224" height="96" rx="6" fill="rgba(245,245,245,0.04)" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
-        <rect x="396" y="218" width="44" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
-        <text x="418" y="227" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CONFIG</text>
-        <text x="500" y="254" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">.hermes/repo.yaml</text>
-        <text x="500" y="272" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">free 1k/d -> Copilot -> Paid</text>
-        <text x="500" y="288" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">80% 5h cap · main-only gates</text>
-
-        <!-- Node 5: GitHub Issues + Mobile -->
-        <rect x="388" y="352" width="224" height="96" rx="6" fill="#2d3142"/>
-        <rect x="388" y="352" width="224" height="96" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
-        <rect x="396" y="358" width="28" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.45)" stroke-width="0.8"/>
-        <text x="410" y="367" fill="#739fdf" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-        <text x="500" y="394" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GitHub Issues + Mobile</text>
-        <text x="500" y="412" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">/to-tickets · ready-for-agent</text>
-        <text x="500" y="428" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">standard-risk | high-risk</text>
-
-        <!-- Node 6: 0-Tok Gate + 5h Pacer -->
-        <rect x="740" y="340" width="204" height="96" rx="6" fill="#2d3142"/>
-        <rect x="740" y="340" width="204" height="96" rx="6" fill="#393e53" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
-        <rect x="748" y="346" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.45)" stroke-width="0.8"/>
-        <text x="764" y="355" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">GATE</text>
-        <text x="842" y="382" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">0-Tok Gate + 5h Pacer</text>
-        <text x="842" y="400" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">2m poll · deps · trust · lock</text>
-        <text x="842" y="416" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">free-first pool · WA plan</text>
-
-        <!-- Node 7: 1:1 Hermes Session (FOCAL #2) -->
-        <rect x="740" y="72" width="204" height="96" rx="6" fill="#2d3142"/>
-        <rect x="740" y="72" width="204" height="96" rx="6" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.4"/>
-        <rect x="748" y="78" width="32" height="12" rx="2" fill="transparent" stroke="rgba(240,138,89,0.50)" stroke-width="0.8"/>
-        <text x="764" y="87" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
-        <text x="842" y="114" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">1:1 Hermes Session</text>
-        <text x="842" y="132" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">-p issue-runner · tdd · ponytail</text>
-        <text x="842" y="148" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">worktree · 300-tok handoff</text>
-
-        <!-- Node 8: Fresh Review + Fix -->
-        <rect x="1028" y="72" width="188" height="96" rx="6" fill="#2d3142"/>
-        <rect x="1028" y="72" width="188" height="96" rx="6" fill="#393e53" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
-        <rect x="1036" y="78" width="40" height="12" rx="2" fill="transparent" stroke="rgba(191,192,192,0.40)" stroke-width="0.8"/>
-        <text x="1056" y="87" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">REVIEW</text>
-        <text x="1122" y="114" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Fresh Review + Fix</text>
-        <text x="1122" y="132" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">agy -p · M2M JSON · 1 or 2x</text>
-        <text x="1122" y="148" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">low(fast) · high(std/heavy)</text>
-
-        <!-- Node 9: Draft PR + WhatsApp -->
-        <rect x="1028" y="340" width="188" height="96" rx="6" fill="#2d3142"/>
-        <rect x="1028" y="340" width="188" height="96" rx="6" fill="#393e53" stroke="#739fdf" stroke-width="1"/>
-        <rect x="1036" y="346" width="28" height="12" rx="2" fill="transparent" stroke="rgba(115,159,223,0.45)" stroke-width="0.8"/>
-        <text x="1050" y="355" fill="#739fdf" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-        <text x="1122" y="382" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Draft PR + WhatsApp</text>
-        <text x="1122" y="400" fill="#bfc0c0" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0-tok py · pr fmt · WA ping</text>
-        <text x="1122" y="416" fill="#949eb2" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">approve · #N 1 · merge cfg</text>
-
-        <!-- ── Legend (horizontal bottom strip) ──────────────────── -->
-        <line x1="24" y1="532" x2="1236" y2="532" stroke="rgba(245,245,245,0.12)" stroke-width="0.8"/>
-        <text x="24" y="554" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
-
-        <rect x="104" y="546" width="14" height="10" rx="2" fill="rgba(240,138,89,0.10)" stroke="#f08a59" stroke-width="1.2"/>
-        <text x="126" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Focal orchestrator</text>
-
-        <rect x="260" y="546" width="14" height="10" rx="2" fill="rgba(245,245,245,0.04)" stroke="rgba(245,245,245,0.28)" stroke-width="1"/>
-        <text x="282" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Shared repo file</text>
-
-        <rect x="412" y="546" width="14" height="10" rx="2" fill="#393e53" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="3,2"/>
-        <text x="434" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">0-token gate / 5h pacer</text>
-
-        <line x1="596" y1="551" x2="620" y2="551" stroke="#739fdf" stroke-width="1.2"/>
-        <text x="628" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">GitHub / WhatsApp event</text>
-
-        <line x1="796" y1="551" x2="820" y2="551" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="4,3"/>
-        <text x="828" y="554" fill="#bfc0c0" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Fix / WA decide / auto-next loop</text>
-      </svg>
+<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="final-architecture-title final-architecture-desc">
+  <title id="final-architecture-title">hermes-runner: from GitHub issue to reviewed PR</title>
+  <desc id="final-architecture-desc">Architecture of hermes-runner: a zero-token local poller and gatekeeper claim GitHub issues into isolated worktrees, a Hermes worker session implements them with a model chain, local gates and a fresh review loop repairs, and a ready-for-review PR goes to a human who merges.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+    <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#f5f5f5"/>
+  <rect x="280" y="104" width="720" height="120" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <rect x="568" y="108" width="144" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="640" y="117" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">RUNNER · LOCAL · 0 TOKENS</text>
+  <rect x="776" y="296" width="472" height="120" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <rect x="934" y="300" width="156" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="1012" y="309" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">HERMES GATEWAY · AGENT TURNS</text>
+  <path d="M 232,168 H 304" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <path d="M 480,168 H 552" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 728,168 H 800" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 888,200 V 328" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 800,360 H 648 Q 640,360 640,368 V 504" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <path d="M 872,392 V 504" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+  <path d="M 904,504 V 392" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  <path d="M 976,536 H 1128 Q 1136,536 1136,528 V 392" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M 1048,360 H 976" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  <path d="M 1136,328 V 96 Q 1136,88 1128,88 H 152 Q 144,88 144,96 V 136" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <path d="M 392,200 V 528 Q 392,536 384,536 H 232" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  <path d="M 144,504 V 200" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="248" y="148" width="40" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="268" y="157" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ISSUES</text>
+  <rect x="492" y="148" width="48" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="516" y="157" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ELIGIBLE</text>
+  <rect x="748" y="148" width="32" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="764" y="157" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CLAIM</text>
+  <rect x="896" y="258" width="44" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="918" y="267" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">HANDOFF</text>
+  <rect x="698" y="340" width="52" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="724" y="349" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LLM CALLS</text>
+  <rect x="836" y="442" width="28" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="850" y="451" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DIFF</text>
+  <rect x="912" y="442" width="52" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="938" y="451" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">REPAIR ≤8</text>
+  <rect x="1038" y="516" width="28" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="1052" y="525" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PASS</text>
+  <rect x="982" y="340" width="60" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="1012" y="349" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FIX BLOCKS</text>
+  <rect x="616" y="68" width="48" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="640" y="77" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PR READY</text>
+  <rect x="400" y="362" width="40" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="420" y="371" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ALERTS</text>
+  <rect x="152" y="346" width="32" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="168" y="355" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MERGE</text>
+  <rect x="56" y="136" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="56" y="136" width="176" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <rect x="64" y="144" width="28" height="12" rx="2" fill="transparent" stroke="#5a6580" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="78" y="153" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+  <text x="144" y="172" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GitHub</text>
+  <text x="144" y="188" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">issues · labels · PRs</text>
+  <rect x="304" y="136" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="304" y="136" width="176" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="312" y="144" width="28" height="12" rx="2" fill="transparent" stroke="#2d3142" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="326" y="153" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CRON</text>
+  <text x="392" y="172" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Poller</text>
+  <text x="392" y="188" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">systemd · every 2 min</text>
+  <rect x="552" y="136" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="552" y="136" width="176" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+  <rect x="560" y="144" width="28" height="12" rx="2" fill="transparent" stroke="#4f5d75" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="574" y="153" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+  <text x="640" y="172" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Gatekeeper + pacer</text>
+  <text x="640" y="188" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">state.db · 5h caps</text>
+  <rect x="800" y="136" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="800" y="136" width="176" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="808" y="144" width="28" height="12" rx="2" fill="transparent" stroke="#2d3142" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="822" y="153" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">GIT</text>
+  <text x="888" y="172" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Isolated worktree</text>
+  <text x="888" y="188" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">.worktrees/issue-N</text>
+  <rect x="56" y="504" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="56" y="504" width="176" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+  <rect x="64" y="512" width="28" height="12" rx="2" fill="transparent" stroke="#5a6580" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="78" y="521" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">YOU</text>
+  <text x="144" y="540" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">You</text>
+  <text x="144" y="556" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">alerts · decide · merge</text>
+  <rect x="552" y="504" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="552" y="504" width="176" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <rect x="560" y="512" width="28" height="12" rx="2" fill="transparent" stroke="#5a6580" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="574" y="521" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+  <text x="640" y="540" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Model chain</text>
+  <text x="640" y="556" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Codex · :free · Copilot</text>
+  <rect x="800" y="328" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="800" y="328" width="176" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+  <rect x="808" y="336" width="36" height="12" rx="2" fill="transparent" stroke="#bf4520" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="826" y="345" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AGENT</text>
+  <text x="888" y="364" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Worker session</text>
+  <text x="888" y="380" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">hermes -p issue-runner</text>
+  <rect x="1048" y="328" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="1048" y="328" width="176" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="1056" y="336" width="28" height="12" rx="2" fill="transparent" stroke="#2d3142" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="1070" y="345" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">REV</text>
+  <text x="1136" y="364" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Fresh review</text>
+  <text x="1136" y="380" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">M2M JSON verdict</text>
+  <rect x="800" y="504" width="176" height="64" rx="6" fill="#f5f5f5"/>
+  <rect x="800" y="504" width="176" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="808" y="512" width="28" height="12" rx="2" fill="transparent" stroke="#2d3142" stroke-opacity="0.45" stroke-width="0.8"/>
+  <text x="822" y="521" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CI</text>
+  <text x="888" y="540" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Local gates</text>
+  <text x="888" y="556" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ruff · pytest · 0 tokens</text>
+  <line x1="56" y1="628" x2="1224" y2="628" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <text x="56" y="648" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+  <rect x="56" y="664" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+  <text x="76" y="672" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Focal: agent turn</text>
+  <rect x="190" y="664" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="210" y="672" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Runner step</text>
+  <rect x="294" y="664" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+  <text x="314" y="672" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">State</text>
+  <rect x="367" y="664" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <text x="387" y="672" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">External service</text>
+  <rect x="496" y="664" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+  <text x="516" y="672" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Human</text>
+  <line x1="569" y1="669" x2="597" y2="669" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+  <text x="605" y="672" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Primary path</text>
+  <line x1="694" y1="669" x2="722" y2="669" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <text x="730" y="672" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">GitHub / model API</text>
+  <line x1="849" y1="669" x2="877" y2="669" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  <text x="885" y="672" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Loop back / async</text>
+</svg>
     </div>
-
   </div>
 </body>
 </html>
