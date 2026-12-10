@@ -67,3 +67,18 @@ def test_run_gates_truncates_failure_output_to_tail_80_lines(tmp_path: Path) -> 
     assert len(lines) == 80
     assert lines[-1] == "pytest-line-119"
     assert "pytest-line-10" not in lines
+
+
+def test_run_gates_applies_configured_timeout(tmp_path: Path) -> None:
+    timeouts: list[int] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        timeouts.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    res = run_gates(
+        tmp_path, GatesConfig(test="uv run pytest", timeout_seconds=900), runner=fake_run
+    )
+    assert timeouts == [900]
+    assert not res.passed
+    assert "timed out after 900s" in res.output_tail

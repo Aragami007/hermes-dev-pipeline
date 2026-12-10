@@ -60,6 +60,7 @@ gates:
   test: "uv run pytest"
   lint: "uv run ruff check ."
   format_check: "uv run ruff format --check ."
+  timeout_seconds: 900
 worker:
   engine: hermes
   profile: issue-runner
@@ -118,6 +119,7 @@ def test_load_repo_config_reads_gates_and_security_only_from_trusted_origin(
     cfg = load_repo_config(work)
     assert cfg.repo == "acme/demo"
     assert cfg.gates.test == "uv run pytest"
+    assert cfg.gates.timeout_seconds == 900
     assert cfg.security.require_trusted_author is True
     assert cfg.security.allowed_authors == ["alice"]
     assert cfg.worker.profile == "issue-runner"

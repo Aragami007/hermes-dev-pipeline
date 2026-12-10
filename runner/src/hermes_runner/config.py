@@ -100,6 +100,7 @@ class GatesConfig:
     test: str = ""
     lint: str = ""
     format_check: str = ""
+    timeout_seconds: int = 300
 
 
 @dataclass(frozen=True)
@@ -348,6 +349,7 @@ def _parse_repo_config(data: dict[str, Any]) -> RepoConfig:
         test=str(gates_raw.get("test", "")),
         lint=str(gates_raw.get("lint", "")),
         format_check=str(gates_raw.get("format_check", "")),
+        timeout_seconds=int(gates_raw.get("timeout_seconds", 300)),
     )
 
     worker_raw = data.get("worker") or {}

@@ -83,7 +83,7 @@ def run_gates(
     if run_auto_fix and gates.auto_fix:
         for fix_cmd in gates.auto_fix:
             if fix_cmd.strip():
-                _run_cmd(worktree, fix_cmd, runner)
+                _run_cmd(worktree, fix_cmd, runner, gates.timeout_seconds)
                 auto_fix_ran = True
 
     checks: list[tuple[str, str]] = [
@@ -96,7 +96,7 @@ def run_gates(
     for name, cmd in checks:
         if not cmd.strip():
             continue
-        rc, out = _run_cmd(worktree, cmd, runner)
+        rc, out = _run_cmd(worktree, cmd, runner, gates.timeout_seconds)
         details[name] = (rc, out)
         if rc != 0:
             return GateResult(
